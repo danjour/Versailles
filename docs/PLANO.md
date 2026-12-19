@@ -51,6 +51,7 @@ Stack permitida (exclusiva deste projeto). Código: muse-ember-1.1 (qg e Pi), De
 | Bontemps | Mãos: CGEvent, kill switch, apps, ActionExecutor, diário e undo | Agy Gemini Helium | imac | 1 |
 | Vauban | Segurança: modelo de ameaças, SafetyGate, privacidade, Keychain e permissões | Devin swe-2-1-max | imac2 | 1 |
 | Saint-Simon | Revisor independente (não edita) | Pi muse-ember-1.1 | imac2 | 1+ |
+| Dangeau | Segundo revisor independente (não edita), em paralelo ao Saint-Simon | Pi muse-ember-1.1 | imac | 1b+ |
 | Le Brun, Mignard, Rigaud | Propostas de identidade visual (Astra, Kimi e Neon); quem vencer segue com o HUD e o app | Codex / qg / Agy | imac / imac2 / macmini | 1 |
 
 ## Fases
@@ -64,7 +65,7 @@ Stack permitida (exclusiva deste projeto). Código: muse-ember-1.1 (qg e Pi), De
   - Vauban: modelo de ameaças e política do SafetyGate;
   - Colbert: desenho e corpus do FastPath.
 - **Fase 1b, módulos:** cada um no seu diretório (mapa de donos em `contratos.md` §2), sem arquivos em comum.
-- **Fase 2:** o ciclo em tempo real integrado. Meta: ~300 ms do fim da fala à ação no caminho com Jev, ~110 ms no caminho local, e interrupção por voz, mouse ou Esc.
+- **Fase 2:** o ciclo em tempo real integrado (desenho em `docs/arquitetura/ciclo.md`). Meta: ~300 ms do fim da fala à ação no caminho com Jev, ~110 ms no caminho local, e interrupção por voz, mouse ou Esc.
 - **Fase 3:** MCP, modos Padrão e Rápido, e avaliação com tarefas no estilo OSWorld.
 
 ## Regras de trabalho
@@ -75,5 +76,7 @@ Stack permitida (exclusiva deste projeto). Código: muse-ember-1.1 (qg e Pi), De
   - compilar e testar ali;
   - entregar: só quando a unidade compila e passa nos testes, copiando de volta apenas os seus diretórios.
   - Isso evita que um arquivo pela metade, vindo pelo Sync, quebre o build dos outros.
+- **Builds sempre fora da pasta sincronizada.** O Elyra Sync não ignora a pasta `.build/` do SwiftPM, e copiar builds entre as máquinas gera conflitos. Use `swift build --scratch-path ~/.versailles-build/<pacote>` (e o mesmo no `swift test` e no `swift run`). Nunca deixe uma `.build/` dentro de `~/Developer/Versailles`.
+- **Agentes ociosos são encerrados** (pedido do Gabriel: as máquinas têm 8 GB). Quando um agente entrega e não há próxima tarefa imediata, o card é fechado. Para retomar, ele é recriado com um briefing; o contexto fica nos documentos e no `~/versailles-briefs/`.
 - Chaves só em `~/.config/versailles/keys.env`, fora do repositório. Dados e capturas em `~/versailles-data/`, também fora.
-- Toda entrega passa pelo Saint-Simon e depois pela validação do orquestrador contra o critério de aceite. O commit é do Mansart.
+- Toda entrega passa por um revisor (Saint-Simon ou Dangeau) e depois pela validação do orquestrador contra o critério de aceite. O commit é do Mansart.

@@ -14,7 +14,7 @@ Os contratos são o que permite à Fase 1 andar em paralelo: cada módulo implem
   - Assíncronas: `async throws`.
   - Contínuas: `AsyncStream` ou `AsyncThrowingStream`.
   - Nada de callback, de `@MainActor` ou de singleton nos alvos portáteis.
-- **Alvos portáteis** (`VersaillesCore`, `VersaillesProviders`, `VersaillesPlatform`, `VersaillesTestSupport` e `versailles-mcp`):
+- **Alvos portáteis** (`VersaillesCore`, `VersaillesProviders`, `VersaillesPlatform`, `VersaillesRuntime`, `VersaillesTestSupport` e `versailles-mcp`):
   - Importam só `Foundation`, mais `FoundationNetworking` com `#if canImport`.
   - Proibido: AppKit, CoreGraphics, ScreenCaptureKit, AVFoundation, Speech, Security, ApplicationServices, Cocoa, os e Combine.
   - O `scripts/check-portable.sh` falha o CI se aparecer um desses imports.
@@ -36,9 +36,14 @@ Os contratos são o que permite à Fase 1 andar em paralelo: cada módulo implem
 | `Sources/VersaillesCore/Events/` | Le Vau | 1a |
 | `Sources/VersaillesCore/Logging/` | Le Vau | 1a |
 | `Sources/VersaillesCore/Safety/` | Vauban | 1b |
-| `Sources/VersaillesCore/Execution/` (ActionExecutor) e `Sources/VersaillesCore/Journal/` (ActionJournal, undo) | Bontemps | 1b |
+| `Sources/VersaillesCore/Journal/` (ActionJournal, undo) | Bontemps | 1b |
+| `Sources/VersaillesRuntime/Execution/` (ActionExecutor; o alvo `VersaillesRuntime` depende de Core, Platform e Providers) | Bontemps | 1b |
 | `Sources/VersaillesCore/FastPath/` (camada local sem modelo) | Colbert | 1b |
-| `Sources/VersaillesCore/Loop/` (o ciclo em tempo real) | a definir | 2 |
+| `Sources/VersaillesRuntime/Loop/` (coordenador do ciclo em tempo real, `ciclo.md`) | Bontemps | 2 |
+| `Sources/VersaillesRuntime/Planner/` (prompt e parser em streaming) | Le Vau | 2 |
+| `Sources/VersaillesRuntime/Routing/` (roteador e especulação) | Colbert | 2 |
+| `Sources/VersaillesRuntime/Voice/` (pipeline de voz, barge-in, TTS) | Lully | 2 |
+| `Sources/VersaillesRuntime/Observation/` (snapshot, diff, pré-busca) | Le Nôtre | 2 |
 | `Sources/VersaillesProviders/Contracts/` | Le Vau | 1a |
 | `Sources/VersaillesProviders/Decision/` | Colbert | 1b |
 | `Sources/VersaillesProviders/Generators/` | Racine | 1b |
@@ -52,6 +57,8 @@ Os contratos são o que permite à Fase 1 andar em paralelo: cada módulo implem
 | `Sources/VersaillesMac/Overlay/` e `Sources/VersaillesApp/` | Le Brun (depois da escolha do visual) | 1b |
 | `Tests/<Alvo>Tests/<Area>/` | o dono da área correspondente | — |
 | `Package.swift`, `.github/`, `scripts/` | Mansart (o Le Vau propõe na Fase 1a) | — |
+
+> Decisão de 19/12/2026: o Core não depende do Platform. Por isso, a composição que usa os protocolos de plataforma (executor e ciclo) fica no alvo portátil `VersaillesRuntime`, acima de Core, Platform e Providers. Nada de protocolos espelhados no Core.
 
 ## 3. VersaillesCore, tipos do modelo (`Model/`)
 
@@ -89,7 +96,7 @@ Mídia:
 Entrada e ações:
 - `MouseButton`: `left`, `right`, `middle`.
 - `Modifier`: `command`, `option`, `control`, `shift`, `function`.
-- `KeyCombo`: `key: String` (nome canônico: `"return"`, `"escape"`, `"tab"`, `"space"`, `"a"`, `"f5"`, `"left"` etc., documentado num enum de nomes válidos) e `modifiers: Set<Modifier>`.
+- `KeyCombo`: `key: String` (nome canônico: `"return"`, `"escape"`, `"tab"`, `"space"`, `"a"`, `"f5"`, `"left"` etc., documentado num enum de nomes válidos) e `modifiers: Set<Modifier>`. `init(key:modifiers:) throws` normaliza um nome conhecido e lança `VersaillesError.invalidInput` para nome desconhecido.
 - `ActionTarget`: `.element(ElementID)`, `.point(Point)` ou `.focused`.
 - `Action`, um enum `Codable`. Cada caso tem uma linha canônica de texto, para o planejador e o diário (ver 3.1):
   - `click(target, button, count)`
@@ -146,7 +153,7 @@ Formato texto, uma ação por linha, à moda do Freefall:
 - `open-url https://…`
 - `wait 300`
 
-`Action` precisa ter `init?(line:)` e `var line: String`, com ida e volta testada. É o idioma em que o planejador escreve e em que o diário registra.
+`Action` precisa ter `init?(line:)`, `func validate() throws` e `var line: String { get throws }`, com ida e volta testada. O `Decodable` valida o mesmo domínio e falha com `DecodingError.dataCorrupted`; uma linha inválida devolve `nil` e uma serialização inválida lança `VersaillesError.invalidInput`, nunca derruba o processo. É o idioma em que o planejador escreve e em que o diário registra.
 
 ## 4. VersaillesCore, eventos e log (`Events/` e `Logging/`)
 
@@ -252,7 +259,7 @@ Configuração e registro:
   - `displays() async throws -> [DisplayInfo]`;
   - `capture(_ config: CaptureConfiguration) async throws -> ScreenFrame`;
   - `frames(_ config: CaptureConfiguration) -> AsyncThrowingStream<ScreenFrame, Error>`, com o portão de mudança: só emite quando `changeRatio` passa do limiar;
-  - `setActivity(_ level: CaptureActivity) async`, com `.idle` (zero trabalho ou fps mínimo) e `.active` (fps alto, por exemplo 12).
+  - `setActivity(_ level: CaptureActivity) async`, com `.idle` (fps mínimo: o stream continua vivo a cerca de 0,2 fps e não pausa; quem quer zero trabalho chama `stop()`) e `.active` (fps alto, por exemplo 12).
   - `CaptureConfiguration`: `display: DisplayID?`, `maxDimension: Int`, `format: .jpeg(quality) | .png`, `idleFPS`, `activeFPS`, `changeThreshold`, `excludeOwnWindows: Bool`, `showsCursor: Bool`.
 - `AccessibilityReader` (ler e agir via AX, com um único dono na plataforma porque compartilha o cache de handles):
   - `frontmostApplication() async throws -> AppRef?`;
@@ -291,7 +298,7 @@ Configuração e registro:
   - `secret(for ref: SecretRef) async throws -> Secret?`;
   - `setSecret(_ secret: Secret, for ref: SecretRef) async throws`;
   - `removeSecret(for ref: SecretRef) async throws`.
-  - Implementação portável incluída: `EnvironmentSecretStore`, com o mapa de `SecretRef` para variável de ambiente (`provider.jev.apiKey` → `TYPESAFE_API_KEY`, `provider.gemini.apiKey` → `GEMINI_API_KEY`, `provider.openrouter.apiKey` → `OPENROUTER_API_KEY`). Escrever nele lança `unsupported`.
+  - Implementação portável incluída: `EnvironmentSecretStore`, com o mapa de `SecretRef` para variável de ambiente (`provider.jev.apiKey` → `TYPESAFE_API_KEY`, `provider.gemini.apiKey` → `GEMINI_API_KEY`, `provider.openrouter.apiKey` → `OPENROUTER_API_KEY`, `provider.openai.apiKey` → `OPENAI_API_KEY`, `provider.anthropic.apiKey` → `ANTHROPIC_API_KEY`). Escrever nele lança `unsupported`.
 - `HardwareProfileProvider`:
   - `current() async -> HardwareInfo`.
   - `HardwareInfo`: `chip: String`, `architecture: String`, `physicalMemoryBytes: UInt64`, `performanceCores: Int?`, `efficiencyCores: Int?`, `hasNeuralEngine: Bool`, `osName: String`, `osVersion: OperatingSystemVersion` ou equivalente portátil.
@@ -317,7 +324,8 @@ As fixtures ficam em `Tests/Fixtures/`. Inclua pelo menos um snapshot AX realist
 ## 8. Package.swift e CI (a proposta do Le Vau, que o Mansart aplica)
 
 - O novo alvo `VersaillesTestSupport` (portátil), que depende de Core, Providers e Platform.
-- Os alvos de teste `VersaillesCoreTests`, `VersaillesProvidersTests` e `VersaillesPlatformTests` (portáteis), mais `VersaillesMacTests` (só no macOS).
+- O alvo `VersaillesRuntime` (portátil), exportado como library, que depende de Core, Platform e Providers e recebe a composição de alto nível.
+- Os alvos de teste `VersaillesCoreTests`, `VersaillesProvidersTests`, `VersaillesPlatformTests` e `VersaillesRuntimeTests` (portáteis), mais `VersaillesMacTests` (só no macOS).
 - O `scripts/check-portable.sh`, que procura os imports proibidos nos alvos portáteis e sai com erro.
 - CI (Mansart):
   - macOS com `swift build` e `swift test`;
