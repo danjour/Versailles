@@ -1,0 +1,23 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  build-macos:
+    name: swift build (macOS)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: swift build
+
+  build-linux-portable:
+    name: swift build portable targets (Linux)
+    runs-on: ubuntu-latest
+    container: swift:6.0
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build portable targets
+        run: swift build --target VersaillesCore --target VersaillesProviders --target VersaillesPlatform --target versailles-mcp
