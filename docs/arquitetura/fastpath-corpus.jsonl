@@ -1,0 +1,254 @@
+{"text": "Versailles, abre o terminal", "locale": "pt-BR", "addressed": true, "stop": false, "route": "local", "expected": ["open \"Terminal\""]}
+{"text": "abre o terminal", "locale": "pt-BR", "addressed": true, "stop": false, "route": "local", "expected": ["open \"Terminal\""], "context": {"sessionOpen": true}}
+{"text": "Versailles abre o Safari", "locale": "pt-BR", "addressed": true, "stop": false, "route": "local", "expected": ["open \"Safari\""]}
+{"text": "abre o safari", "locale": "pt-BR", "addressed": true, "stop": false, "route": "local", "expected": ["open \"Safari\""], "context": {"sessionOpen": true}}
+{"text": "abre o chrome", "locale": "pt-BR", "addressed": true, "stop": false, "route": "local", "expected": ["open \"Google Chrome\""], "context": {"sessionOpen": true}}
+{"text": "Versailles, abre o Chrome", "locale": "pt-BR", "addressed": true, "stop": false, "route": "local", "expected": ["open \"Google Chrome\""]}
+{"text": "abre as configurações", "locale": "pt-BR", "addressed": true, "stop": false, "route": "local", "expected": ["open \"System Settings\""], "context": {"sessionOpen": true}}
+{"text": "abre os ajustes", "locale": "pt-BR", "addressed": true, "stop": false, "route": "local", "expected": ["open \"System Settings\""], "context": {"sessionOpen": true}}
+{"text": "abre o zap", "locale": "pt-BR", "addressed": true, "stop": false, "route": "local", "expected": ["open \"WhatsApp\""], "context": {"sessionOpen": true}}
+{"text": "abre o WhatsApp", "locale": "pt-BR", "addressed": true, "stop": false, "route": "local", "expected": ["open \"WhatsApp\""], "context": {"sessionOpen": true}}
+{"text": "abre o Spotify", "locale": "pt-BR", "addressed": true, "stop": false, "route": "local", "expected": ["open \"Spotify\""], "context": {"sessionOpen": true}}
+{"text": "abre o Xcode", "locale": "pt-BR", "addressed": true, "stop": false, "route": "local", "expected": ["open \"Xcode\""], "context": {"sessionOpen": true}}
+{"text": "abre o Finder", "locale": "pt-BR", "addressed": true, "stop": false, "route": "local", "expected": ["open \"Finder\""], "context": {"sessionOpen": true}}
+{"text": "abre o Mail", "locale": "pt-BR", "addressed": true, "stop": false, "route": "local", "expected": ["open \"Mail\""], "context": {"sessionOpen": true}}
+{"text": "abre o correio", "locale": "pt-BR", "addressed": true, "stop": false, "route": "local", "expected": ["open \"Mail\""], "context": {"sessionOpen": true}}
+{"text": "Versailles, abre o Word", "locale": "pt-BR", "addressed": true, "stop": false, "route": "local", "expected": ["open \"Microsoft Word\""]}
+{"text": "abre o Excel", "locale": "pt-BR", "addressed": true, "stop": false, "route": "local", "expected": ["open \"Microsoft Excel\""], "context": {"sessionOpen": true}}
+{"text": "abra o terminal, por favor", "locale": "pt-BR", "addressed": true, "stop": false, "route": "local", "expected": ["open \"Terminal\""], "context": {"sessionOpen": true}}
+{"text": "Ei Versailles, abre o terminal", "locale": "pt-BR", "addressed": true, "stop": false, "route": "local", "expected": ["open \"Terminal\""]}
+{"text": "versai, abre o terminal", "locale": "pt-BR", "addressed": true, "stop": false, "route": "local", "expected": ["open \"Terminal\""]}
+{"text": "Velsailles abre o Safari", "locale": "pt-BR", "addressed": true, "stop": false, "route": "local", "expected": ["open \"Safari\""]}
+{"text": "Versalhes, abre o terminal", "locale": "pt-BR", "addressed": true, "stop": false, "route": "local", "expected": ["open \"Terminal\""]}
+{"text": "Oi Versailles, abre o terminal", "locale": "pt-BR", "addressed": true, "stop": false, "route": "local", "expected": ["open \"Terminal\""]}
+{"text": "Versailles.", "locale": "pt-BR", "addressed": true, "stop": false, "route": "ignore", "expected": null, "context": {"sessionOpen": true}}
+{"text": "Versailles, abre google.com", "locale": "pt-BR", "addressed": true, "stop": false, "route": "local", "expected": ["open-url https://google.com"]}
+{"text": "abre github.com", "locale": "pt-BR", "addressed": true, "stop": false, "route": "local", "expected": ["open-url https://github.com"], "context": {"sessionOpen": true}}
+{"text": "vai para o youtube.com", "locale": "pt-BR", "addressed": true, "stop": false, "route": "local", "expected": ["open-url https://youtube.com"], "context": {"sessionOpen": true}}
+{"text": "abre o site do banco", "locale": "pt-BR", "addressed": true, "stop": false, "route": "decision", "expected": null, "context": {"sessionOpen": true}}
+{"text": "rola para baixo", "locale": "pt-BR", "addressed": true, "stop": false, "route": "local", "expected": ["scroll @focused 0,-400"], "context": {"sessionOpen": true}}
+{"text": "Versailles, rola para baixo", "locale": "pt-BR", "addressed": true, "stop": false, "route": "local", "expected": ["scroll @focused 0,-400"]}
+{"text": "rola pra cima", "locale": "pt-BR", "addressed": true, "stop": false, "route": "local", "expected": ["scroll @focused 0,400"], "context": {"sessionOpen": true}}
+{"text": "desce a página", "locale": "pt-BR", "addressed": true, "stop": false, "route": "local", "expected": ["scroll @focused 0,-400"], "context": {"sessionOpen": true}}
+{"text": "sobe a página", "locale": "pt-BR", "addressed": true, "stop": false, "route": "local", "expected": ["scroll @focused 0,400"], "context": {"sessionOpen": true}}
+{"text": "página abaixo", "locale": "pt-BR", "addressed": true, "stop": false, "route": "local", "expected": ["press pagedown"], "context": {"sessionOpen": true}}
+{"text": "página acima", "locale": "pt-BR", "addressed": true, "stop": false, "route": "local", "expected": ["press pageup"], "context": {"sessionOpen": true}}
+{"text": "Versailles, nova aba", "locale": "pt-BR", "addressed": true, "stop": false, "route": "local", "expected": ["press cmd+t"]}
+{"text": "abre uma aba nova", "locale": "pt-BR", "addressed": true, "stop": false, "route": "local", "expected": ["press cmd+t"], "context": {"sessionOpen": true}}
+{"text": "fecha a aba", "locale": "pt-BR", "addressed": true, "stop": false, "route": "local", "expected": ["press cmd+w"], "context": {"sessionOpen": true}}
+{"text": "fecha esta aba", "locale": "pt-BR", "addressed": true, "stop": false, "route": "local", "expected": ["press cmd+w"], "context": {"sessionOpen": true}}
+{"text": "volta", "locale": "pt-BR", "addressed": true, "stop": false, "route": "local", "expected": ["press cmd+["], "context": {"sessionOpen": true}}
+{"text": "voltar", "locale": "pt-BR", "addressed": true, "stop": false, "route": "local", "expected": ["press cmd+["], "context": {"sessionOpen": true}}
+{"text": "aumenta o zoom", "locale": "pt-BR", "addressed": true, "stop": false, "route": "local", "expected": ["press cmd+plus"], "context": {"sessionOpen": true}}
+{"text": "zoom mais", "locale": "pt-BR", "addressed": true, "stop": false, "route": "local", "expected": ["press cmd+plus"], "context": {"sessionOpen": true}}
+{"text": "diminui o zoom", "locale": "pt-BR", "addressed": true, "stop": false, "route": "local", "expected": ["press cmd+-"], "context": {"sessionOpen": true}}
+{"text": "zoom menos", "locale": "pt-BR", "addressed": true, "stop": false, "route": "local", "expected": ["press cmd+-"], "context": {"sessionOpen": true}}
+{"text": "recarrega a página", "locale": "pt-BR", "addressed": true, "stop": false, "route": "local", "expected": ["press cmd+r"], "context": {"sessionOpen": true}}
+{"text": "Versailles, próxima página", "locale": "pt-BR", "addressed": true, "stop": false, "route": "local", "expected": ["press pagedown"]}
+{"text": "página anterior", "locale": "pt-BR", "addressed": true, "stop": false, "route": "local", "expected": ["press pageup"], "context": {"sessionOpen": true}}
+{"text": "pressiona cmd+t", "locale": "pt-BR", "addressed": true, "stop": false, "route": "local", "expected": ["press cmd+t"], "context": {"sessionOpen": true}}
+{"text": "aperta escape", "locale": "pt-BR", "addressed": true, "stop": false, "route": "local", "expected": ["press escape"], "context": {"sessionOpen": true}}
+{"text": "pressiona command shift p", "locale": "pt-BR", "addressed": true, "stop": false, "route": "local", "expected": ["press cmd+shift+p"], "context": {"sessionOpen": true}}
+{"text": "digita \"voos para Lisboa\"", "locale": "pt-BR", "addressed": true, "stop": false, "route": "local", "expected": ["type \"voos para Lisboa\""], "context": {"sessionOpen": true}}
+{"text": "digita olá mundo", "locale": "pt-BR", "addressed": true, "stop": false, "route": "local", "expected": ["type \"olá mundo\""], "context": {"sessionOpen": true}}
+{"text": "escreve obrigado", "locale": "pt-BR", "addressed": true, "stop": false, "route": "local", "expected": ["type \"obrigado\""], "context": {"sessionOpen": true}}
+{"text": "Versailles, digita \"reunião às três\"", "locale": "pt-BR", "addressed": true, "stop": false, "route": "local", "expected": ["type \"reunião às três\""]}
+{"text": "digita no campo de busca resultado", "locale": "pt-BR", "addressed": true, "stop": false, "route": "decision", "expected": null, "context": {"sessionOpen": true, "snapshot": "browser-search-pt"}}
+{"text": "clica em Enviar", "locale": "pt-BR", "addressed": true, "stop": false, "route": "local", "expected": ["click @e12"], "context": {"sessionOpen": true, "snapshot": "mail-compose-pt"}}
+{"text": "clica no botão Salvar", "locale": "pt-BR", "addressed": true, "stop": false, "route": "local", "expected": ["click @e7"], "context": {"sessionOpen": true, "snapshot": "mail-compose-pt"}}
+{"text": "clica em OK", "locale": "pt-BR", "addressed": true, "stop": false, "route": "decision", "expected": null, "context": {"sessionOpen": true, "snapshot": "alert-ok-duplicate"}}
+{"text": "clica no botão de fechar da janela", "locale": "pt-BR", "addressed": true, "stop": false, "route": "decision", "expected": null, "context": {"sessionOpen": true, "snapshot": "mail-compose-pt"}}
+{"text": "clica no enviar", "locale": "pt-BR", "addressed": true, "stop": false, "route": "decision", "expected": null, "context": {"sessionOpen": true, "snapshot": "mail-compose-en"}}
+{"text": "desfaz", "locale": "pt-BR", "addressed": true, "stop": false, "route": "local", "expected": ["press cmd+z"], "context": {"sessionOpen": true}}
+{"text": "desfazer", "locale": "pt-BR", "addressed": true, "stop": false, "route": "local", "expected": ["press cmd+z"], "context": {"sessionOpen": true}}
+{"text": "refaz", "locale": "pt-BR", "addressed": true, "stop": false, "route": "local", "expected": ["press cmd+shift+z"], "context": {"sessionOpen": true}}
+{"text": "de novo", "locale": "pt-BR", "addressed": true, "stop": false, "route": "local", "expected": ["press cmd+t"], "context": {"sessionOpen": true, "lastAction": "press cmd+t"}}
+{"text": "repete", "locale": "pt-BR", "addressed": true, "stop": false, "route": "local", "expected": ["press cmd+t"], "context": {"sessionOpen": true, "lastAction": "press cmd+t"}}
+{"text": "outra vez", "locale": "pt-BR", "addressed": true, "stop": false, "route": "local", "expected": ["press pagedown"], "context": {"sessionOpen": true, "lastAction": "press pagedown"}}
+{"text": "Versailles, de novo", "locale": "pt-BR", "addressed": true, "stop": false, "route": "decision", "expected": null, "context": {"sessionOpen": false}}
+{"text": "Versailles, repete isso", "locale": "pt-BR", "addressed": true, "stop": false, "route": "decision", "expected": null, "context": {"sessionOpen": true}}
+{"text": "para", "locale": "pt-BR", "addressed": true, "stop": true, "route": "local", "expected": []}
+{"text": "pare", "locale": "pt-BR", "addressed": true, "stop": true, "route": "local", "expected": []}
+{"text": "chega", "locale": "pt-BR", "addressed": true, "stop": true, "route": "local", "expected": []}
+{"text": "espera", "locale": "pt-BR", "addressed": true, "stop": true, "route": "local", "expected": []}
+{"text": "espera aí", "locale": "pt-BR", "addressed": true, "stop": true, "route": "local", "expected": []}
+{"text": "cancela", "locale": "pt-BR", "addressed": true, "stop": true, "route": "local", "expected": []}
+{"text": "cancela isso", "locale": "pt-BR", "addressed": true, "stop": true, "route": "local", "expected": []}
+{"text": "para tudo", "locale": "pt-BR", "addressed": true, "stop": true, "route": "local", "expected": []}
+{"text": "Versailles, para!", "locale": "pt-BR", "addressed": true, "stop": true, "route": "local", "expected": []}
+{"text": "espera, não faz isso", "locale": "pt-BR", "addressed": true, "stop": true, "route": "local", "expected": []}
+{"text": "pausa", "locale": "pt-BR", "addressed": true, "stop": true, "route": "local", "expected": []}
+{"text": "segura aí", "locale": "pt-BR", "addressed": true, "stop": true, "route": "local", "expected": []}
+{"text": "para onde fica o café?", "locale": "pt-BR", "addressed": false, "stop": false, "route": "ignore", "expected": null}
+{"text": "espera ele responder", "locale": "pt-BR", "addressed": false, "stop": false, "route": "ignore", "expected": null}
+{"text": "ele falou 'Versailles, abre o terminal'", "locale": "pt-BR", "addressed": false, "stop": false, "route": "ignore", "expected": null}
+{"text": "você viu o que ele disse ontem à noite?", "locale": "pt-BR", "addressed": false, "stop": false, "route": "ignore", "expected": null}
+{"text": "depois a gente decide isso com calma", "locale": "pt-BR", "addressed": false, "stop": false, "route": "ignore", "expected": null}
+{"text": "se o assistente fosse bom, resolvia tudo sozinho, né?", "locale": "pt-BR", "addressed": false, "stop": false, "route": "ignore", "expected": null}
+{"text": "a Versailles de hoje está lotada de turistas", "locale": "pt-BR", "addressed": false, "stop": false, "route": "ignore", "expected": null}
+{"text": "minha mãe ligou ontem, parece que vai chover", "locale": "pt-BR", "addressed": false, "stop": false, "route": "ignore", "expected": null}
+{"text": "e aí, já almoçou?", "locale": "pt-BR", "addressed": false, "stop": false, "route": "ignore", "expected": null}
+{"text": "o palácio de Versailles é enorme, né?", "locale": "pt-BR", "addressed": false, "stop": false, "route": "ignore", "expected": null}
+{"text": "ele disse 'para!' bem alto no meio da rua", "locale": "pt-BR", "addressed": false, "stop": false, "route": "ignore", "expected": null}
+{"text": "como é que a gente chega na praia?", "locale": "pt-BR", "addressed": false, "stop": false, "route": "ignore", "expected": null}
+{"text": "agora fecha a aba", "locale": "pt-BR", "addressed": true, "stop": false, "route": "local", "expected": ["press cmd+w"], "context": {"sessionOpen": true}}
+{"text": "e rola pra cima depois", "locale": "pt-BR", "addressed": true, "stop": false, "route": "decision", "expected": null, "context": {"sessionOpen": true}}
+{"text": "tá bom, valeu", "locale": "pt-BR", "addressed": true, "stop": false, "route": "ignore", "expected": null, "context": {"sessionOpen": true}}
+{"text": "um", "locale": "pt-BR", "addressed": false, "stop": false, "route": "ignore", "expected": null, "context": {"sessionOpen": true}}
+{"text": "hmm", "locale": "pt-BR", "addressed": false, "stop": false, "route": "ignore", "expected": null, "context": {"sessionOpen": true}}
+{"text": "é", "locale": "pt-BR", "addressed": false, "stop": false, "route": "ignore", "expected": null, "context": {"sessionOpen": true}}
+{"text": "obrigado, pode parar", "locale": "pt-BR", "addressed": true, "stop": true, "route": "local", "expected": []}
+{"text": "abre o Safari e digita voos para Lisboa", "locale": "pt-BR", "addressed": true, "stop": false, "route": "planner", "expected": null, "context": {"sessionOpen": true}}
+{"text": "abre três abas e fecha a primeira", "locale": "pt-BR", "addressed": true, "stop": false, "route": "planner", "expected": null, "context": {"sessionOpen": true}}
+{"text": "abre 3 abas", "locale": "pt-BR", "addressed": true, "stop": false, "route": "decision", "expected": null, "context": {"sessionOpen": true}}
+{"text": "organiza minha caixa de entrada", "locale": "pt-BR", "addressed": true, "stop": false, "route": "planner", "expected": null, "context": {"sessionOpen": true}}
+{"text": "resume este artigo para mim", "locale": "pt-BR", "addressed": true, "stop": false, "route": "planner", "expected": null, "context": {"sessionOpen": true}}
+{"text": "que horas são?", "locale": "pt-BR", "addressed": true, "stop": false, "route": "planner", "expected": null, "context": {"sessionOpen": true}}
+{"text": "Versailles, que horas são?", "locale": "pt-BR", "addressed": true, "stop": false, "route": "planner", "expected": null}
+{"text": "conta uma piada", "locale": "pt-BR", "addressed": true, "stop": false, "route": "planner", "expected": null, "context": {"sessionOpen": true}}
+{"text": "o que você sabe sobre fotossíntese?", "locale": "pt-BR", "addressed": true, "stop": false, "route": "planner", "expected": null, "context": {"sessionOpen": true}}
+{"text": "escreve um e-mail para o chefe pedindo folga amanhã", "locale": "pt-BR", "addressed": true, "stop": false, "route": "planner", "expected": null, "context": {"sessionOpen": true}}
+{"text": "arrasta a lixeira para a área de trabalho", "locale": "pt-BR", "addressed": true, "stop": false, "route": "planner", "expected": null, "context": {"sessionOpen": true}}
+{"text": "abre o aplicativo que eu uso para editar vídeo", "locale": "pt-BR", "addressed": true, "stop": false, "route": "decision", "expected": null, "context": {"sessionOpen": true}}
+{"text": "fecha o app que está travado", "locale": "pt-BR", "addressed": true, "stop": false, "route": "decision", "expected": null, "context": {"sessionOpen": true}}
+{"text": "abre o terninal", "locale": "pt-BR", "addressed": true, "stop": false, "route": "local", "expected": ["open \"Terminal\""], "context": {"sessionOpen": true}}
+{"text": "rola pra baixu", "locale": "pt-BR", "addressed": true, "stop": false, "route": "local", "expected": ["scroll @focused 0,-400"], "context": {"sessionOpen": true}}
+{"text": "clica em Salva", "locale": "pt-BR", "addressed": true, "stop": false, "route": "decision", "expected": null, "context": {"sessionOpen": true, "snapshot": "mail-compose-pt"}}
+{"text": "digita treis horas", "locale": "pt-BR", "addressed": true, "stop": false, "route": "local", "expected": ["type \"treis horas\""], "context": {"sessionOpen": true}}
+{"text": "abre o saafari", "locale": "pt-BR", "addressed": true, "stop": false, "route": "local", "expected": ["open \"Safari\""], "context": {"sessionOpen": true}}
+{"text": "pajina abaixo", "locale": "pt-BR", "addressed": true, "stop": false, "route": "local", "expected": ["press pagedown"], "context": {"sessionOpen": true}}
+{"text": "desfaiz", "locale": "pt-BR", "addressed": true, "stop": false, "route": "local", "expected": ["press cmd+z"], "context": {"sessionOpen": true}}
+{"text": "para de agi", "locale": "pt-BR", "addressed": true, "stop": true, "route": "local", "expected": []}
+{"text": "open Safari", "locale": "en", "addressed": true, "stop": false, "route": "local", "expected": ["open \"Safari\""], "context": {"sessionOpen": true}}
+{"text": "open the Chrome", "locale": "en", "addressed": true, "stop": false, "route": "local", "expected": ["open \"Google Chrome\""], "context": {"sessionOpen": true}}
+{"text": "Versailles, open Terminal", "locale": "en", "addressed": true, "stop": false, "route": "local", "expected": ["open \"Terminal\""]}
+{"text": "open Spotify", "locale": "en", "addressed": true, "stop": false, "route": "local", "expected": ["open \"Spotify\""], "context": {"sessionOpen": true}}
+{"text": "open github.com", "locale": "en", "addressed": true, "stop": false, "route": "local", "expected": ["open-url https://github.com"], "context": {"sessionOpen": true}}
+{"text": "go to youtube.com", "locale": "en", "addressed": true, "stop": false, "route": "local", "expected": ["open-url https://youtube.com"], "context": {"sessionOpen": true}}
+{"text": "open https://example.com/news", "locale": "en", "addressed": true, "stop": false, "route": "local", "expected": ["open-url https://example.com/news"], "context": {"sessionOpen": true}}
+{"text": "open the bank website", "locale": "en", "addressed": true, "stop": false, "route": "decision", "expected": null, "context": {"sessionOpen": true}}
+{"text": "scroll down", "locale": "en", "addressed": true, "stop": false, "route": "local", "expected": ["scroll @focused 0,-400"], "context": {"sessionOpen": true}}
+{"text": "scroll up", "locale": "en", "addressed": true, "stop": false, "route": "local", "expected": ["scroll @focused 0,400"], "context": {"sessionOpen": true}}
+{"text": "next page", "locale": "en", "addressed": true, "stop": false, "route": "local", "expected": ["press pagedown"], "context": {"sessionOpen": true}}
+{"text": "previous page", "locale": "en", "addressed": true, "stop": false, "route": "local", "expected": ["press pageup"], "context": {"sessionOpen": true}}
+{"text": "new tab", "locale": "en", "addressed": true, "stop": false, "route": "local", "expected": ["press cmd+t"], "context": {"sessionOpen": true}}
+{"text": "close tab", "locale": "en", "addressed": true, "stop": false, "route": "local", "expected": ["press cmd+w"], "context": {"sessionOpen": true}}
+{"text": "close this tab", "locale": "en", "addressed": true, "stop": false, "route": "local", "expected": ["press cmd+w"], "context": {"sessionOpen": true}}
+{"text": "go back", "locale": "en", "addressed": true, "stop": false, "route": "local", "expected": ["press cmd+["], "context": {"sessionOpen": true}}
+{"text": "zoom in", "locale": "en", "addressed": true, "stop": false, "route": "local", "expected": ["press cmd+plus"], "context": {"sessionOpen": true}}
+{"text": "zoom out", "locale": "en", "addressed": true, "stop": false, "route": "local", "expected": ["press cmd+-"], "context": {"sessionOpen": true}}
+{"text": "reload the page", "locale": "en", "addressed": true, "stop": false, "route": "local", "expected": ["press cmd+r"], "context": {"sessionOpen": true}}
+{"text": "press cmd+t", "locale": "en", "addressed": true, "stop": false, "route": "local", "expected": ["press cmd+t"], "context": {"sessionOpen": true}}
+{"text": "press escape", "locale": "en", "addressed": true, "stop": false, "route": "local", "expected": ["press escape"], "context": {"sessionOpen": true}}
+{"text": "type \"flights to Lisbon\"", "locale": "en", "addressed": true, "stop": false, "route": "local", "expected": ["type \"flights to Lisbon\""], "context": {"sessionOpen": true}}
+{"text": "type hello world", "locale": "en", "addressed": true, "stop": false, "route": "local", "expected": ["type \"hello world\""], "context": {"sessionOpen": true}}
+{"text": "click on Send", "locale": "en", "addressed": true, "stop": false, "route": "local", "expected": ["click @e12"], "context": {"sessionOpen": true, "snapshot": "mail-compose-en"}}
+{"text": "click Save", "locale": "en", "addressed": true, "stop": false, "route": "local", "expected": ["click @e7"], "context": {"sessionOpen": true, "snapshot": "mail-compose-en"}}
+{"text": "click OK", "locale": "en", "addressed": true, "stop": false, "route": "decision", "expected": null, "context": {"sessionOpen": true, "snapshot": "alert-ok-duplicate"}}
+{"text": "undo", "locale": "en", "addressed": true, "stop": false, "route": "local", "expected": ["press cmd+z"], "context": {"sessionOpen": true}}
+{"text": "redo", "locale": "en", "addressed": true, "stop": false, "route": "local", "expected": ["press cmd+shift+z"], "context": {"sessionOpen": true}}
+{"text": "again", "locale": "en", "addressed": true, "stop": false, "route": "local", "expected": ["press cmd+t"], "context": {"sessionOpen": true, "lastAction": "press cmd+t"}}
+{"text": "repeat that", "locale": "en", "addressed": true, "stop": false, "route": "local", "expected": ["press cmd+t"], "context": {"sessionOpen": true, "lastAction": "press cmd+t"}}
+{"text": "Versailles, again", "locale": "en", "addressed": true, "stop": false, "route": "decision", "expected": null, "context": {"sessionOpen": false}}
+{"text": "outra vez, por favor", "locale": "pt-BR", "addressed": true, "stop": false, "route": "decision", "expected": null, "context": {"sessionOpen": true}}
+{"text": "stop", "locale": "en", "addressed": true, "stop": true, "route": "local", "expected": []}
+{"text": "stop it", "locale": "en", "addressed": true, "stop": true, "route": "local", "expected": []}
+{"text": "halt", "locale": "en", "addressed": true, "stop": true, "route": "local", "expected": []}
+{"text": "cancel", "locale": "en", "addressed": true, "stop": true, "route": "local", "expected": []}
+{"text": "cancel that", "locale": "en", "addressed": true, "stop": true, "route": "local", "expected": []}
+{"text": "abort", "locale": "en", "addressed": true, "stop": true, "route": "local", "expected": []}
+{"text": "pause", "locale": "en", "addressed": true, "stop": true, "route": "local", "expected": []}
+{"text": "wait", "locale": "en", "addressed": true, "stop": true, "route": "local", "expected": []}
+{"text": "hold on", "locale": "en", "addressed": true, "stop": true, "route": "local", "expected": []}
+{"text": "never mind", "locale": "en", "addressed": true, "stop": true, "route": "local", "expected": []}
+{"text": "he said 'Versailles, open the terminal'", "locale": "en", "addressed": false, "stop": false, "route": "ignore", "expected": null}
+{"text": "did you see what he said last night?", "locale": "en", "addressed": false, "stop": false, "route": "ignore", "expected": null}
+{"text": "the assistant would solve everything by itself, right?", "locale": "en", "addressed": false, "stop": false, "route": "ignore", "expected": null}
+{"text": "wait for him to answer", "locale": "en", "addressed": false, "stop": false, "route": "ignore", "expected": null}
+{"text": "stop at the bakery on the way home", "locale": "en", "addressed": false, "stop": false, "route": "ignore", "expected": null}
+{"text": "Versailles is really crowded today", "locale": "en", "addressed": false, "stop": false, "route": "ignore", "expected": null}
+{"text": "now close the tab", "locale": "en", "addressed": true, "stop": false, "route": "local", "expected": ["press cmd+w"], "context": {"sessionOpen": true}}
+{"text": "and scroll up after that", "locale": "en", "addressed": true, "stop": false, "route": "decision", "expected": null, "context": {"sessionOpen": true}}
+{"text": "open Safari and type flights to Lisbon", "locale": "en", "addressed": true, "stop": false, "route": "planner", "expected": null, "context": {"sessionOpen": true}}
+{"text": "open three tabs and close the first one", "locale": "en", "addressed": true, "stop": false, "route": "planner", "expected": null, "context": {"sessionOpen": true}}
+{"text": "summarize this article for me", "locale": "en", "addressed": true, "stop": false, "route": "planner", "expected": null, "context": {"sessionOpen": true}}
+{"text": "what time is it?", "locale": "en", "addressed": true, "stop": false, "route": "planner", "expected": null, "context": {"sessionOpen": true}}
+{"text": "tell me a joke", "locale": "en", "addressed": true, "stop": false, "route": "planner", "expected": null, "context": {"sessionOpen": true}}
+{"text": "write an email to my boss asking for tomorrow off", "locale": "en", "addressed": true, "stop": false, "route": "planner", "expected": null, "context": {"sessionOpen": true}}
+{"text": "thanks, you can stop now", "locale": "en", "addressed": true, "stop": true, "route": "local", "expected": []}
+{"text": "open the chyrome", "locale": "en", "addressed": true, "stop": false, "route": "local", "expected": ["open \"Google Chrome\""], "context": {"sessionOpen": true}}
+{"text": "scrowl down", "locale": "en", "addressed": true, "stop": false, "route": "local", "expected": ["scroll @focused 0,-400"], "context": {"sessionOpen": true}}
+{"text": "clik on Send", "locale": "en", "addressed": true, "stop": false, "route": "local", "expected": ["click @e12"], "context": {"sessionOpen": true, "snapshot": "mail-compose-en"}}
+{"text": "Versails, open Terminal", "locale": "en", "addressed": true, "stop": false, "route": "local", "expected": ["open \"Terminal\""]}
+{"text": "Versailles, rola pra baixo", "locale": "pt-BR", "addressed": true, "stop": false, "route": "local", "expected": ["scroll @focused 0,-400"]}
+{"text": "Ei, Versailles, fecha a aba", "locale": "pt-BR", "addressed": true, "stop": false, "route": "local", "expected": ["press cmd+w"]}
+{"text": "abre o terminal por favor", "locale": "pt-BR", "addressed": true, "stop": false, "route": "local", "expected": ["open \"Terminal\""], "context": {"sessionOpen": true}}
+{"text": "por favor abre o terminal", "locale": "pt-BR", "addressed": true, "stop": false, "route": "local", "expected": ["open \"Terminal\""], "context": {"sessionOpen": true}}
+{"text": "pode abrir o Safari", "locale": "pt-BR", "addressed": true, "stop": false, "route": "local", "expected": ["open \"Safari\""], "context": {"sessionOpen": true}}
+{"text": "quero que você abra o terminal", "locale": "pt-BR", "addressed": true, "stop": false, "route": "planner", "expected": null, "context": {"sessionOpen": true}}
+{"text": "Versailles, clica em Cancelar", "locale": "pt-BR", "addressed": true, "stop": false, "route": "local", "expected": ["click @e3"], "context": {"sessionOpen": false, "snapshot": "mail-compose-pt"}}
+{"text": "clica em Voltar", "locale": "pt-BR", "addressed": true, "stop": false, "route": "local", "expected": ["click @e5"], "context": {"sessionOpen": true, "snapshot": "mail-compose-pt"}}
+{"text": "clica em Fechar", "locale": "pt-BR", "addressed": true, "stop": false, "route": "local", "expected": ["click @e2"], "context": {"sessionOpen": true, "snapshot": "mail-compose-pt"}}
+{"text": "digita meu nome é Ana", "locale": "pt-BR", "addressed": true, "stop": false, "route": "local", "expected": ["type \"meu nome é Ana\""], "context": {"sessionOpen": true}}
+{"text": "escreve 'reunião cancelada' no campo de notas", "locale": "pt-BR", "addressed": true, "stop": false, "route": "decision", "expected": null, "context": {"sessionOpen": true, "snapshot": "notes-editor"}}
+{"text": "abre o bloco de notas", "locale": "pt-BR", "addressed": true, "stop": false, "route": "decision", "expected": null, "context": {"sessionOpen": true}}
+{"text": "fecha o Safari", "locale": "pt-BR", "addressed": true, "stop": false, "route": "decision", "expected": null, "context": {"sessionOpen": true}}
+{"text": "minimiza esta janela", "locale": "pt-BR", "addressed": true, "stop": false, "route": "local", "expected": ["press cmd+m"], "context": {"sessionOpen": true}}
+{"text": "maximiza esta janela", "locale": "pt-BR", "addressed": true, "stop": false, "route": "local", "expected": ["press cmd+ctrl+f"], "context": {"sessionOpen": true}}
+{"text": "voltar para a página anterior", "locale": "pt-BR", "addressed": true, "stop": false, "route": "local", "expected": ["press cmd+["], "context": {"sessionOpen": true}}
+{"text": "avança", "locale": "pt-BR", "addressed": true, "stop": false, "route": "local", "expected": ["press cmd+]"], "context": {"sessionOpen": true}}
+{"text": "Versailles, avança", "locale": "pt-BR", "addressed": true, "stop": false, "route": "local", "expected": ["press cmd+]"]}
+{"text": "força o fechamento do app travado", "locale": "pt-BR", "addressed": true, "stop": false, "route": "decision", "expected": null, "context": {"sessionOpen": true}}
+{"text": "reinicia o app", "locale": "pt-BR", "addressed": true, "stop": false, "route": "planner", "expected": null, "context": {"sessionOpen": true}}
+{"text": "desliga o bluetooth", "locale": "pt-BR", "addressed": true, "stop": false, "route": "planner", "expected": null, "context": {"sessionOpen": true}}
+{"text": "ativa o modo escuro", "locale": "pt-BR", "addressed": true, "stop": false, "route": "planner", "expected": null, "context": {"sessionOpen": true}}
+{"text": "aumenta o volume", "locale": "pt-BR", "addressed": true, "stop": false, "route": "local", "expected": ["press volup"], "context": {"sessionOpen": true}}
+{"text": "abaixa o volume", "locale": "pt-BR", "addressed": true, "stop": false, "route": "local", "expected": ["press voldn"], "context": {"sessionOpen": true}}
+{"text": "tira o som", "locale": "pt-BR", "addressed": true, "stop": false, "route": "local", "expected": ["press volumute"], "context": {"sessionOpen": true}}
+{"text": "cola o texto", "locale": "pt-BR", "addressed": true, "stop": false, "route": "decision", "expected": null, "context": {"sessionOpen": true}}
+{"text": "copia isso", "locale": "pt-BR", "addressed": true, "stop": false, "route": "decision", "expected": null, "context": {"sessionOpen": true}}
+{"text": "seleciona tudo", "locale": "pt-BR", "addressed": true, "stop": false, "route": "local", "expected": ["press cmd+a"], "context": {"sessionOpen": true}}
+{"text": "salva o arquivo", "locale": "pt-BR", "addressed": true, "stop": false, "route": "local", "expected": ["press cmd+s"], "context": {"sessionOpen": true}}
+{"text": "imprime isso", "locale": "pt-BR", "addressed": true, "stop": false, "route": "local", "expected": ["press cmd+p"], "context": {"sessionOpen": true}}
+{"text": "procura por voos na página", "locale": "pt-BR", "addressed": true, "stop": false, "route": "planner", "expected": null, "context": {"sessionOpen": true}}
+{"text": "acha o botão de enviar", "locale": "pt-BR", "addressed": true, "stop": false, "route": "decision", "expected": null, "context": {"sessionOpen": true, "snapshot": "mail-compose-pt"}}
+{"text": "onde fica o botão de salvar?", "locale": "pt-BR", "addressed": true, "stop": false, "route": "planner", "expected": null, "context": {"sessionOpen": true, "snapshot": "mail-compose-pt"}}
+{"text": "Versailles, onde fica o botão salvar?", "locale": "pt-BR", "addressed": true, "stop": false, "route": "planner", "expected": null, "context": {"sessionOpen": false, "snapshot": "mail-compose-pt"}}
+{"text": "você consegue abrir o terminal?", "locale": "pt-BR", "addressed": true, "stop": false, "route": "local", "expected": ["open \"Terminal\""], "context": {"sessionOpen": true}}
+{"text": "consegue fechar a aba?", "locale": "pt-BR", "addressed": true, "stop": false, "route": "local", "expected": ["press cmd+w"], "context": {"sessionOpen": true}}
+{"text": "pode voltar, por favor", "locale": "pt-BR", "addressed": true, "stop": false, "route": "local", "expected": ["press cmd+["], "context": {"sessionOpen": true}}
+{"text": "rápido, rola pra baixo", "locale": "pt-BR", "addressed": true, "stop": false, "route": "local", "expected": ["scroll @focused 0,-400"], "context": {"sessionOpen": true}}
+{"text": "Versailles rola pra cima agora", "locale": "pt-BR", "addressed": true, "stop": false, "route": "local", "expected": ["scroll @focused 0,400"]}
+{"text": "abre o terminal e o Safari", "locale": "pt-BR", "addressed": true, "stop": false, "route": "planner", "expected": null, "context": {"sessionOpen": true}}
+{"text": "fecha tudo", "locale": "pt-BR", "addressed": true, "stop": false, "route": "planner", "expected": null, "context": {"sessionOpen": true}}
+{"text": "liga para o João", "locale": "pt-BR", "addressed": true, "stop": false, "route": "planner", "expected": null, "context": {"sessionOpen": true}}
+{"text": "manda um e-mail para a Ana", "locale": "pt-BR", "addressed": true, "stop": false, "route": "planner", "expected": null, "context": {"sessionOpen": true}}
+{"text": "lembra-me de ligar para o banco às três", "locale": "pt-BR", "addressed": true, "stop": false, "route": "planner", "expected": null, "context": {"sessionOpen": true}}
+{"text": "cria um lembrete para amanhã", "locale": "pt-BR", "addressed": true, "stop": false, "route": "planner", "expected": null, "context": {"sessionOpen": true}}
+{"text": "minimize this window", "locale": "en", "addressed": true, "stop": false, "route": "local", "expected": ["press cmd+m"], "context": {"sessionOpen": true}}
+{"text": "go forward", "locale": "en", "addressed": true, "stop": false, "route": "local", "expected": ["press cmd+]"], "context": {"sessionOpen": true}}
+{"text": "turn the volume up", "locale": "en", "addressed": true, "stop": false, "route": "local", "expected": ["press volup"], "context": {"sessionOpen": true}}
+{"text": "turn the volume down", "locale": "en", "addressed": true, "stop": false, "route": "local", "expected": ["press voldn"], "context": {"sessionOpen": true}}
+{"text": "mute the sound", "locale": "en", "addressed": true, "stop": false, "route": "local", "expected": ["press volumute"], "context": {"sessionOpen": true}}
+{"text": "select all", "locale": "en", "addressed": true, "stop": false, "route": "local", "expected": ["press cmd+a"], "context": {"sessionOpen": true}}
+{"text": "save the file", "locale": "en", "addressed": true, "stop": false, "route": "local", "expected": ["press cmd+s"], "context": {"sessionOpen": true}}
+{"text": "print this", "locale": "en", "addressed": true, "stop": false, "route": "local", "expected": ["press cmd+p"], "context": {"sessionOpen": true}}
+{"text": "open the terminal and Safari", "locale": "en", "addressed": true, "stop": false, "route": "planner", "expected": null, "context": {"sessionOpen": true}}
+{"text": "close everything", "locale": "en", "addressed": true, "stop": false, "route": "planner", "expected": null, "context": {"sessionOpen": true}}
+{"text": "call John", "locale": "en", "addressed": true, "stop": false, "route": "planner", "expected": null, "context": {"sessionOpen": true}}
+{"text": "send an email to Ana", "locale": "en", "addressed": true, "stop": false, "route": "planner", "expected": null, "context": {"sessionOpen": true}}
+{"text": "remind me to call the bank at three", "locale": "en", "addressed": true, "stop": false, "route": "planner", "expected": null, "context": {"sessionOpen": true}}
+{"text": "create a reminder for tomorrow", "locale": "en", "addressed": true, "stop": false, "route": "planner", "expected": null, "context": {"sessionOpen": true}}
+{"text": "can you open the terminal?", "locale": "en", "addressed": true, "stop": false, "route": "local", "expected": ["open \"Terminal\""], "context": {"sessionOpen": true}}
+{"text": "please scroll down", "locale": "en", "addressed": true, "stop": false, "route": "local", "expected": ["scroll @focused 0,-400"], "context": {"sessionOpen": true}}
+{"text": "ele usa o Versailles todo dia", "locale": "pt-BR", "addressed": false, "stop": false, "route": "ignore", "expected": null}
+{"text": "o assistente dela é muito lento", "locale": "pt-BR", "addressed": false, "stop": false, "route": "ignore", "expected": null}
+{"text": "fala para o João que eu chego às seis", "locale": "pt-BR", "addressed": false, "stop": false, "route": "ignore", "expected": null}
+{"text": "não quero que você abra nada agora, só estou pensando", "locale": "pt-BR", "addressed": true, "stop": false, "route": "planner", "expected": null, "context": {"sessionOpen": true}}
+{"text": "só estou falando sozinha aqui", "locale": "pt-BR", "addressed": false, "stop": false, "route": "ignore", "expected": null}
+{"text": "a TV está falando de política de novo", "locale": "pt-BR", "addressed": false, "stop": false, "route": "ignore", "expected": null}
+{"text": "is he talking to the assistant or to me?", "locale": "en", "addressed": false, "stop": false, "route": "ignore", "expected": null}
+{"text": "Versailles, abre o", "locale": "pt-BR", "addressed": true, "stop": false, "route": "ignore", "expected": null}
+{"text": "abre o", "locale": "pt-BR", "addressed": true, "stop": false, "route": "ignore", "expected": null, "context": {"sessionOpen": true}}
+{"text": "Versailles, rola", "locale": "pt-BR", "addressed": true, "stop": false, "route": "ignore", "expected": null}
+{"text": "Versailles,", "locale": "pt-BR", "addressed": true, "stop": false, "route": "ignore", "expected": null}
