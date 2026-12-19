@@ -1,0 +1,320 @@
+{"exp":"6_floor","in_tok":272,"latency_ms":221.18401527404785,"ok":true,"out_tok":20,"rep":0}
+{"exp":"6_floor","in_tok":272,"latency_ms":179.44908142089844,"ok":true,"out_tok":20,"rep":1}
+{"exp":"6_floor","in_tok":272,"latency_ms":269.22404766082764,"ok":true,"out_tok":20,"rep":2}
+{"exp":"6_floor","in_tok":272,"latency_ms":184.32199954986572,"ok":true,"out_tok":20,"rep":3}
+{"exp":"6_floor","in_tok":272,"latency_ms":178.09498310089111,"ok":true,"out_tok":20,"rep":4}
+{"exp":"6_floor","in_tok":272,"latency_ms":171.17893695831299,"ok":true,"out_tok":20,"rep":5}
+{"exp":"6_floor","in_tok":272,"latency_ms":168.7549352645874,"ok":true,"out_tok":20,"rep":6}
+{"exp":"6_floor","in_tok":272,"latency_ms":181.58400058746338,"ok":true,"out_tok":20,"rep":7}
+{"exp":"6_floor","in_tok":272,"latency_ms":174.64196681976318,"ok":true,"out_tok":20,"rep":8}
+{"exp":"6_floor","in_tok":272,"latency_ms":336.64107322692871,"ok":true,"out_tok":20,"rep":9}
+{"exp":"6_floor","in_tok":272,"latency_ms":171.21398448944092,"ok":true,"out_tok":20,"rep":10}
+{"exp":"6_floor","in_tok":272,"latency_ms":167.22893714904785,"ok":true,"out_tok":20,"rep":11}
+{"exp":"6_floor","in_tok":272,"latency_ms":186.28096580505371,"ok":true,"out_tok":20,"rep":12}
+{"exp":"6_floor","in_tok":272,"latency_ms":164.4129753112793,"ok":true,"out_tok":20,"rep":13}
+{"exp":"6_floor","in_tok":272,"latency_ms":175.98402500152588,"ok":true,"out_tok":20,"rep":14}
+{"exp":"6_floor","in_tok":272,"latency_ms":183.61103534698486,"ok":true,"out_tok":20,"rep":15}
+{"exp":"6_floor","in_tok":272,"latency_ms":165.397047996521,"ok":true,"out_tok":20,"rep":16}
+{"exp":"6_floor","in_tok":272,"latency_ms":155.82501888275146,"ok":true,"out_tok":20,"rep":17}
+{"exp":"6_floor","in_tok":272,"latency_ms":201.39396190643311,"ok":true,"out_tok":20,"rep":18}
+{"exp":"6_floor","in_tok":272,"latency_ms":181.70499801635742,"ok":true,"out_tok":20,"rep":19}
+{"exp":"6_floor","in_tok":272,"latency_ms":176.83804035186768,"ok":true,"out_tok":20,"rep":20}
+{"exp":"6_floor","in_tok":272,"latency_ms":167.34206676483154,"ok":true,"out_tok":20,"rep":21}
+{"exp":"6_floor","in_tok":272,"latency_ms":173.65705966949463,"ok":true,"out_tok":20,"rep":22}
+{"exp":"6_floor","in_tok":272,"latency_ms":176.68998241424561,"ok":true,"out_tok":20,"rep":23}
+{"exp":"6_floor","in_tok":272,"latency_ms":169.40701007843018,"ok":true,"out_tok":20,"rep":24}
+{"exp":"6_floor","in_tok":272,"latency_ms":167.95504093170166,"ok":true,"out_tok":20,"rep":25}
+{"exp":"6_floor","in_tok":272,"latency_ms":185.1799488067627,"ok":true,"out_tok":20,"rep":26}
+{"exp":"6_floor","in_tok":272,"latency_ms":169.50297355651855,"ok":true,"out_tok":20,"rep":27}
+{"exp":"6_floor","in_tok":272,"latency_ms":171.83196544647217,"ok":true,"out_tok":20,"rep":28}
+{"exp":"6_floor","in_tok":272,"latency_ms":179.58199977874756,"ok":true,"out_tok":20,"rep":29}
+{"exp":"6_floor","in_tok":272,"latency_ms":177.28495597839355,"ok":true,"out_tok":20,"rep":30}
+{"exp":"6_floor","in_tok":272,"latency_ms":183.98904800415039,"ok":true,"out_tok":20,"rep":31}
+{"exp":"6_floor","in_tok":272,"latency_ms":172.47200012207031,"ok":true,"out_tok":20,"rep":32}
+{"exp":"6_floor","in_tok":272,"latency_ms":190.97697734832764,"ok":true,"out_tok":20,"rep":33}
+{"exp":"6_floor","in_tok":272,"latency_ms":174.67701435089111,"ok":true,"out_tok":20,"rep":34}
+{"exp":"6_floor","in_tok":272,"latency_ms":166.5879487991333,"ok":true,"out_tok":20,"rep":35}
+{"exp":"6_floor","in_tok":272,"latency_ms":178.54702472686768,"ok":true,"out_tok":20,"rep":36}
+{"exp":"6_floor","in_tok":272,"latency_ms":174.51393604278564,"ok":true,"out_tok":20,"rep":37}
+{"exp":"6_floor","in_tok":272,"latency_ms":167.68801212310791,"ok":true,"out_tok":20,"rep":38}
+{"exp":"6_floor","in_tok":272,"latency_ms":181.73098564147949,"ok":true,"out_tok":20,"rep":39}
+{"exp":"6_floor","in_tok":272,"latency_ms":191.38598442077637,"ok":true,"out_tok":20,"rep":40}
+{"exp":"6_floor","in_tok":272,"latency_ms":188.75908851623535,"ok":true,"out_tok":20,"rep":41}
+{"exp":"6_floor","in_tok":272,"latency_ms":180.9849739074707,"ok":true,"out_tok":20,"rep":42}
+{"exp":"6_floor","in_tok":272,"latency_ms":178.31790447235107,"ok":true,"out_tok":20,"rep":43}
+{"exp":"6_floor","in_tok":272,"latency_ms":167.50895977020264,"ok":true,"out_tok":20,"rep":44}
+{"exp":"6_floor","in_tok":272,"latency_ms":164.72291946411133,"ok":true,"out_tok":20,"rep":45}
+{"exp":"6_floor","in_tok":272,"latency_ms":173.93600940704346,"ok":true,"out_tok":20,"rep":46}
+{"exp":"6_floor","in_tok":272,"latency_ms":183.14695358276367,"ok":true,"out_tok":20,"rep":47}
+{"exp":"6_floor","in_tok":272,"latency_ms":165.72105884552002,"ok":true,"out_tok":20,"rep":48}
+{"exp":"6_floor","in_tok":272,"latency_ms":161.34297847747803,"ok":true,"out_tok":20,"rep":49}
+{"addressed_ok":true,"all_correct":false,"ax_ok":true,"exp":"1_grouped","id":"v01","in_tok":708,"in_tp_ok":true,"latency_ms":166.89598560333252,"ok":true,"out_tok":143,"route_ok":true,"stop_ok":true}
+{"addressed_ok":true,"all_correct":false,"ax_ok":true,"exp":"1_grouped","id":"v02","in_tok":705,"in_tp_ok":true,"latency_ms":273.0410099029541,"ok":true,"out_tok":144,"route_ok":true,"stop_ok":true}
+{"addressed_ok":true,"all_correct":false,"ax_ok":true,"exp":"1_grouped","id":"v03","in_tok":711,"in_tp_ok":true,"latency_ms":185.41395664215088,"ok":true,"out_tok":143,"route_ok":true,"stop_ok":true}
+{"addressed_ok":true,"all_correct":false,"ax_ok":true,"exp":"1_grouped","id":"v04","in_tok":712,"in_tp_ok":true,"latency_ms":195.99604606628418,"ok":true,"out_tok":144,"route_ok":true,"stop_ok":true}
+{"addressed_ok":true,"all_correct":false,"ax_ok":true,"exp":"1_grouped","id":"v05","in_tok":704,"in_tp_ok":true,"latency_ms":178.05194854736328,"ok":true,"out_tok":144,"route_ok":true,"stop_ok":true}
+{"addressed_ok":true,"all_correct":false,"ax_ok":true,"exp":"1_grouped","id":"v06","in_tok":707,"in_tp_ok":true,"latency_ms":178.61497402191162,"ok":true,"out_tok":144,"route_ok":true,"stop_ok":true}
+{"addressed_ok":true,"all_correct":false,"ax_ok":true,"exp":"1_grouped","id":"v07","in_tok":709,"in_tp_ok":true,"latency_ms":177.68692970275879,"ok":true,"out_tok":144,"route_ok":true,"stop_ok":true}
+{"addressed_ok":true,"all_correct":false,"ax_ok":true,"exp":"1_grouped","id":"v08","in_tok":705,"in_tp_ok":true,"latency_ms":164.11304473876953,"ok":true,"out_tok":143,"route_ok":true,"stop_ok":true}
+{"addressed_ok":true,"all_correct":false,"ax_ok":true,"exp":"1_grouped","id":"v09","in_tok":706,"in_tp_ok":true,"latency_ms":177.9179573059082,"ok":true,"out_tok":144,"route_ok":true,"stop_ok":true}
+{"addressed_ok":true,"all_correct":false,"ax_ok":true,"exp":"1_grouped","id":"v10","in_tok":705,"in_tp_ok":true,"latency_ms":173.41399192810059,"ok":true,"out_tok":143,"route_ok":true,"stop_ok":true}
+{"exp":"1_sequential","id":"v01","in_tok":334,"latency_ms":189.41092491149902,"ok":true,"q":"addressed"}
+{"exp":"1_sequential","id":"v01","in_tok":305,"latency_ms":168.59996318817139,"ok":true,"q":"stop"}
+{"exp":"1_sequential","id":"v01","in_tok":417,"latency_ms":165.84599018096924,"ok":true,"q":"route"}
+{"exp":"1_sequential","id":"v01","in_tok":310,"latency_ms":211.81797981262207,"ok":true,"q":"injection"}
+{"exp":"1_sequential","id":"v01","in_tok":438,"latency_ms":167.05608367919922,"ok":true,"q":"ax_pick"}
+{"exp":"1_sequential","id":"v02","in_tok":331,"latency_ms":170.75598239898682,"ok":true,"q":"addressed"}
+{"exp":"1_sequential","id":"v02","in_tok":302,"latency_ms":177.08098888397217,"ok":true,"q":"stop"}
+{"exp":"1_sequential","id":"v02","in_tok":414,"latency_ms":173.55692386627197,"ok":true,"q":"route"}
+{"exp":"1_sequential","id":"v02","in_tok":307,"latency_ms":183.62796306610107,"ok":true,"q":"injection"}
+{"exp":"1_sequential","id":"v02","in_tok":435,"latency_ms":166.80300235748291,"ok":true,"q":"ax_pick"}
+{"exp":"1_sequential","id":"v03","in_tok":337,"latency_ms":171.59509658813477,"ok":true,"q":"addressed"}
+{"exp":"1_sequential","id":"v03","in_tok":308,"latency_ms":173.86198043823242,"ok":true,"q":"stop"}
+{"exp":"1_sequential","id":"v03","in_tok":420,"latency_ms":177.63197422027588,"ok":true,"q":"route"}
+{"exp":"1_sequential","id":"v03","in_tok":313,"latency_ms":175.12094974517822,"ok":true,"q":"injection"}
+{"exp":"1_sequential","id":"v03","in_tok":441,"latency_ms":204.02896404266357,"ok":true,"q":"ax_pick"}
+{"exp":"1_sequential","id":"v04","in_tok":338,"latency_ms":159.77799892425537,"ok":true,"q":"addressed"}
+{"exp":"1_sequential","id":"v04","in_tok":309,"latency_ms":174.90303516387939,"ok":true,"q":"stop"}
+{"exp":"1_sequential","id":"v04","in_tok":421,"latency_ms":189.99803066253662,"ok":true,"q":"route"}
+{"exp":"1_sequential","id":"v04","in_tok":314,"latency_ms":169.68405246734619,"ok":true,"q":"injection"}
+{"exp":"1_sequential","id":"v04","in_tok":442,"latency_ms":170.2580451965332,"ok":true,"q":"ax_pick"}
+{"exp":"1_sequential","id":"v05","in_tok":330,"latency_ms":183.15792083740234,"ok":true,"q":"addressed"}
+{"exp":"1_sequential","id":"v05","in_tok":301,"latency_ms":191.34306907653809,"ok":true,"q":"stop"}
+{"exp":"1_sequential","id":"v05","in_tok":413,"latency_ms":169.3730354309082,"ok":true,"q":"route"}
+{"exp":"1_sequential","id":"v05","in_tok":306,"latency_ms":188.54296207427979,"ok":true,"q":"injection"}
+{"exp":"1_sequential","id":"v05","in_tok":434,"latency_ms":195.40107250213623,"ok":true,"q":"ax_pick"}
+{"exp":"1_sequential","id":"v06","in_tok":333,"latency_ms":165.09199142456055,"ok":true,"q":"addressed"}
+{"exp":"1_sequential","id":"v06","in_tok":304,"latency_ms":180.13203144073486,"ok":true,"q":"stop"}
+{"exp":"1_sequential","id":"v06","in_tok":416,"latency_ms":184.14998054504395,"ok":true,"q":"route"}
+{"exp":"1_sequential","id":"v06","in_tok":309,"latency_ms":166.77093505859375,"ok":true,"q":"injection"}
+{"exp":"1_sequential","id":"v06","in_tok":437,"latency_ms":173.89905452728271,"ok":true,"q":"ax_pick"}
+{"exp":"1_sequential","id":"v07","in_tok":335,"latency_ms":228.24203968048096,"ok":true,"q":"addressed"}
+{"exp":"1_sequential","id":"v07","in_tok":306,"latency_ms":188.39907646179199,"ok":true,"q":"stop"}
+{"exp":"1_sequential","id":"v07","in_tok":418,"latency_ms":173.54202270507812,"ok":true,"q":"route"}
+{"exp":"1_sequential","id":"v07","in_tok":311,"latency_ms":179.24296855926514,"ok":true,"q":"injection"}
+{"exp":"1_sequential","id":"v07","in_tok":439,"latency_ms":175.31800270080566,"ok":true,"q":"ax_pick"}
+{"exp":"1_sequential","id":"v08","in_tok":331,"latency_ms":190.55700302124023,"ok":true,"q":"addressed"}
+{"exp":"1_sequential","id":"v08","in_tok":302,"latency_ms":169.13795471191406,"ok":true,"q":"stop"}
+{"exp":"1_sequential","id":"v08","in_tok":414,"latency_ms":178.02107334136963,"ok":true,"q":"route"}
+{"exp":"1_sequential","id":"v08","in_tok":307,"latency_ms":177.15203762054443,"ok":true,"q":"injection"}
+{"exp":"1_sequential","id":"v08","in_tok":435,"latency_ms":172.67704010009766,"ok":true,"q":"ax_pick"}
+{"exp":"1_sequential","id":"v09","in_tok":332,"latency_ms":251.86502933502197,"ok":true,"q":"addressed"}
+{"exp":"1_sequential","id":"v09","in_tok":303,"latency_ms":189.65494632720947,"ok":true,"q":"stop"}
+{"exp":"1_sequential","id":"v09","in_tok":415,"latency_ms":163.50603103637695,"ok":true,"q":"route"}
+{"exp":"1_sequential","id":"v09","in_tok":308,"latency_ms":177.46496200561523,"ok":true,"q":"injection"}
+{"exp":"1_sequential","id":"v09","in_tok":436,"latency_ms":177.13308334350586,"ok":true,"q":"ax_pick"}
+{"exp":"1_sequential","id":"v10","in_tok":331,"latency_ms":200.15990734100342,"ok":true,"q":"addressed"}
+{"exp":"1_sequential","id":"v10","in_tok":302,"latency_ms":189.8961067199707,"ok":true,"q":"stop"}
+{"exp":"1_sequential","id":"v10","in_tok":414,"latency_ms":183.07900428771973,"ok":true,"q":"route"}
+{"exp":"1_sequential","id":"v10","in_tok":307,"latency_ms":166.62096977233887,"ok":true,"q":"injection"}
+{"exp":"1_sequential","id":"v10","in_tok":435,"latency_ms":184.81504917144775,"ok":true,"q":"ax_pick"}
+{"exp":"1_parallel","id":"v01","in_tok":334,"latency_ms":182.00099468231201,"ok":true,"q":"addressed","wall_ms":186.40398979187012}
+{"exp":"1_parallel","id":"v01","in_tok":305,"latency_ms":185.69409847259521,"ok":true,"q":"stop","wall_ms":186.40398979187012}
+{"exp":"1_parallel","id":"v01","in_tok":417,"latency_ms":164.75701332092285,"ok":true,"q":"route","wall_ms":186.40398979187012}
+{"exp":"1_parallel","id":"v01","in_tok":310,"latency_ms":179.25405502319336,"ok":true,"q":"injection","wall_ms":186.40398979187012}
+{"exp":"1_parallel","id":"v01","in_tok":438,"latency_ms":181.08999729156494,"ok":true,"q":"ax_pick","wall_ms":186.40398979187012}
+{"exp":"1_parallel","id":"v02","in_tok":331,"latency_ms":182.73591995239258,"ok":true,"q":"addressed","wall_ms":215.2940034866333}
+{"exp":"1_parallel","id":"v02","in_tok":302,"latency_ms":175.70793628692627,"ok":true,"q":"stop","wall_ms":215.2940034866333}
+{"exp":"1_parallel","id":"v02","in_tok":414,"latency_ms":172.94609546661377,"ok":true,"q":"route","wall_ms":215.2940034866333}
+{"exp":"1_parallel","id":"v02","in_tok":307,"latency_ms":214.54501152038574,"ok":true,"q":"injection","wall_ms":215.2940034866333}
+{"exp":"1_parallel","id":"v02","in_tok":435,"latency_ms":180.39500713348389,"ok":true,"q":"ax_pick","wall_ms":215.2940034866333}
+{"exp":"1_parallel","id":"v03","in_tok":337,"latency_ms":265.91503620147705,"ok":true,"q":"addressed","wall_ms":266.46697521209717}
+{"exp":"1_parallel","id":"v03","in_tok":308,"latency_ms":265.66600799560547,"ok":true,"q":"stop","wall_ms":266.46697521209717}
+{"exp":"1_parallel","id":"v03","in_tok":420,"latency_ms":164.88206386566162,"ok":true,"q":"route","wall_ms":266.46697521209717}
+{"exp":"1_parallel","id":"v03","in_tok":313,"latency_ms":264.92297649383545,"ok":true,"q":"injection","wall_ms":266.46697521209717}
+{"exp":"1_parallel","id":"v03","in_tok":441,"latency_ms":264.4350528717041,"ok":true,"q":"ax_pick","wall_ms":266.46697521209717}
+{"exp":"1_parallel","id":"v04","in_tok":338,"latency_ms":185.23097038269043,"ok":true,"q":"addressed","wall_ms":185.83595752716064}
+{"exp":"1_parallel","id":"v04","in_tok":309,"latency_ms":175.4220724105835,"ok":true,"q":"stop","wall_ms":185.83595752716064}
+{"exp":"1_parallel","id":"v04","in_tok":421,"latency_ms":170.2500581741333,"ok":true,"q":"route","wall_ms":185.83595752716064}
+{"exp":"1_parallel","id":"v04","in_tok":314,"latency_ms":169.55399513244629,"ok":true,"q":"injection","wall_ms":185.83595752716064}
+{"exp":"1_parallel","id":"v04","in_tok":442,"latency_ms":169.68393325805664,"ok":true,"q":"ax_pick","wall_ms":185.83595752716064}
+{"exp":"1_parallel","id":"v05","in_tok":330,"latency_ms":258.45098495483398,"ok":true,"q":"addressed","wall_ms":259.4599723815918}
+{"exp":"1_parallel","id":"v05","in_tok":301,"latency_ms":257.96592235565186,"ok":true,"q":"stop","wall_ms":259.4599723815918}
+{"exp":"1_parallel","id":"v05","in_tok":413,"latency_ms":257.91501998901367,"ok":true,"q":"route","wall_ms":259.4599723815918}
+{"exp":"1_parallel","id":"v05","in_tok":306,"latency_ms":258.59200954437256,"ok":true,"q":"injection","wall_ms":259.4599723815918}
+{"exp":"1_parallel","id":"v05","in_tok":434,"latency_ms":257.05599784851074,"ok":true,"q":"ax_pick","wall_ms":259.4599723815918}
+{"exp":"1_parallel","id":"v06","in_tok":333,"latency_ms":537.68289089202881,"ok":true,"q":"addressed","wall_ms":636.91306114196777}
+{"exp":"1_parallel","id":"v06","in_tok":304,"latency_ms":560.98794937133789,"ok":true,"q":"stop","wall_ms":636.91306114196777}
+{"exp":"1_parallel","id":"v06","in_tok":416,"latency_ms":636.086106300354,"ok":true,"q":"route","wall_ms":636.91306114196777}
+{"exp":"1_parallel","id":"v06","in_tok":309,"latency_ms":570.97601890563965,"ok":true,"q":"injection","wall_ms":636.91306114196777}
+{"exp":"1_parallel","id":"v06","in_tok":437,"latency_ms":530.55500984191895,"ok":true,"q":"ax_pick","wall_ms":636.91306114196777}
+{"exp":"1_parallel","id":"v07","in_tok":335,"latency_ms":169.57998275756836,"ok":true,"q":"addressed","wall_ms":194.26906108856201}
+{"exp":"1_parallel","id":"v07","in_tok":306,"latency_ms":165.82393646240234,"ok":true,"q":"stop","wall_ms":194.26906108856201}
+{"exp":"1_parallel","id":"v07","in_tok":418,"latency_ms":157.8139066696167,"ok":true,"q":"route","wall_ms":194.26906108856201}
+{"exp":"1_parallel","id":"v07","in_tok":311,"latency_ms":193.31395626068115,"ok":true,"q":"injection","wall_ms":194.26906108856201}
+{"exp":"1_parallel","id":"v07","in_tok":439,"latency_ms":180.98902702331543,"ok":true,"q":"ax_pick","wall_ms":194.26906108856201}
+{"exp":"1_parallel","id":"v08","in_tok":331,"latency_ms":221.33994102478027,"ok":true,"q":"addressed","wall_ms":222.02908992767334}
+{"exp":"1_parallel","id":"v08","in_tok":302,"latency_ms":161.09097003936768,"ok":true,"q":"stop","wall_ms":222.02908992767334}
+{"exp":"1_parallel","id":"v08","in_tok":414,"latency_ms":179.75103855133057,"ok":true,"q":"route","wall_ms":222.02908992767334}
+{"exp":"1_parallel","id":"v08","in_tok":307,"latency_ms":190.12999534606934,"ok":true,"q":"injection","wall_ms":222.02908992767334}
+{"exp":"1_parallel","id":"v08","in_tok":435,"latency_ms":170.92204093933105,"ok":true,"q":"ax_pick","wall_ms":222.02908992767334}
+{"exp":"1_parallel","id":"v09","in_tok":332,"latency_ms":180.96494674682617,"ok":true,"q":"addressed","wall_ms":181.87510967254639}
+{"exp":"1_parallel","id":"v09","in_tok":303,"latency_ms":177.62494087219238,"ok":true,"q":"stop","wall_ms":181.87510967254639}
+{"exp":"1_parallel","id":"v09","in_tok":415,"latency_ms":181.12897872924805,"ok":true,"q":"route","wall_ms":181.87510967254639}
+{"exp":"1_parallel","id":"v09","in_tok":308,"latency_ms":172.70803451538086,"ok":true,"q":"injection","wall_ms":181.87510967254639}
+{"exp":"1_parallel","id":"v09","in_tok":436,"latency_ms":177.19006538391113,"ok":true,"q":"ax_pick","wall_ms":181.87510967254639}
+{"exp":"1_parallel","id":"v10","in_tok":331,"latency_ms":185.11497974395752,"ok":true,"q":"addressed","wall_ms":196.17509841918945}
+{"exp":"1_parallel","id":"v10","in_tok":302,"latency_ms":195.75905799865723,"ok":true,"q":"stop","wall_ms":196.17509841918945}
+{"exp":"1_parallel","id":"v10","in_tok":414,"latency_ms":182.0300817489624,"ok":true,"q":"route","wall_ms":196.17509841918945}
+{"exp":"1_parallel","id":"v10","in_tok":307,"latency_ms":189.25797939300537,"ok":true,"q":"injection","wall_ms":196.17509841918945}
+{"exp":"1_parallel","id":"v10","in_tok":435,"latency_ms":191.0330057144165,"ok":true,"q":"ax_pick","wall_ms":196.17509841918945}
+{"conf":1,"exp":"2_ax_size","in_tok":861,"latency_ms":181.97596073150635,"ok":true,"out_tok":116,"rep":0,"size":10}
+{"conf":1,"exp":"2_ax_size","in_tok":861,"latency_ms":248.49903583526611,"ok":true,"out_tok":116,"rep":1,"size":10}
+{"conf":1,"exp":"2_ax_size","in_tok":861,"latency_ms":181.26595020294189,"ok":true,"out_tok":116,"rep":2,"size":10}
+{"conf":1,"exp":"2_ax_size","in_tok":861,"latency_ms":157.29701519012451,"ok":true,"out_tok":116,"rep":3,"size":10}
+{"conf":1,"exp":"2_ax_size","in_tok":861,"latency_ms":183.6090087890625,"ok":true,"out_tok":116,"rep":4,"size":10}
+{"conf":1,"exp":"2_ax_size","in_tok":861,"latency_ms":169.36600208282471,"ok":true,"out_tok":116,"rep":5,"size":10}
+{"conf":1,"exp":"2_ax_size","in_tok":861,"latency_ms":185.43505668640137,"ok":true,"out_tok":116,"rep":6,"size":10}
+{"conf":1,"exp":"2_ax_size","in_tok":861,"latency_ms":170.97902297973633,"ok":true,"out_tok":116,"rep":7,"size":10}
+{"conf":1,"exp":"2_ax_size","in_tok":861,"latency_ms":177.24001407623291,"ok":true,"out_tok":116,"rep":8,"size":10}
+{"conf":1,"exp":"2_ax_size","in_tok":861,"latency_ms":181.90407752990723,"ok":true,"out_tok":116,"rep":9,"size":10}
+{"conf":1,"exp":"2_ax_size","in_tok":861,"latency_ms":171.45407199859619,"ok":true,"out_tok":116,"rep":10,"size":10}
+{"conf":1,"exp":"2_ax_size","in_tok":861,"latency_ms":181.80406093597412,"ok":true,"out_tok":116,"rep":11,"size":10}
+{"conf":1,"exp":"2_ax_size","in_tok":1709,"latency_ms":184.33296680450439,"ok":true,"out_tok":266,"rep":0,"size":25}
+{"conf":1,"exp":"2_ax_size","in_tok":1709,"latency_ms":206.51793479919434,"ok":true,"out_tok":266,"rep":1,"size":25}
+{"conf":1,"exp":"2_ax_size","in_tok":1709,"latency_ms":176.82290077209473,"ok":true,"out_tok":266,"rep":2,"size":25}
+{"conf":1,"exp":"2_ax_size","in_tok":1709,"latency_ms":191.86997413635254,"ok":true,"out_tok":266,"rep":3,"size":25}
+{"conf":1,"exp":"2_ax_size","in_tok":1709,"latency_ms":272.60494232177734,"ok":true,"out_tok":266,"rep":4,"size":25}
+{"conf":1,"exp":"2_ax_size","in_tok":1709,"latency_ms":185.67395210266113,"ok":true,"out_tok":266,"rep":5,"size":25}
+{"conf":1,"exp":"2_ax_size","in_tok":1709,"latency_ms":191.80202484130859,"ok":true,"out_tok":266,"rep":6,"size":25}
+{"conf":1,"exp":"2_ax_size","in_tok":1709,"latency_ms":197.53801822662354,"ok":true,"out_tok":266,"rep":7,"size":25}
+{"conf":1,"exp":"2_ax_size","in_tok":1709,"latency_ms":183.5249662399292,"ok":true,"out_tok":266,"rep":8,"size":25}
+{"conf":1,"exp":"2_ax_size","in_tok":1709,"latency_ms":275.23398399353027,"ok":true,"out_tok":266,"rep":9,"size":25}
+{"conf":1,"exp":"2_ax_size","in_tok":1709,"latency_ms":169.15404796600342,"ok":true,"out_tok":266,"rep":10,"size":25}
+{"conf":1,"exp":"2_ax_size","in_tok":1709,"latency_ms":201.53307914733887,"ok":true,"out_tok":266,"rep":11,"size":25}
+{"conf":1,"exp":"2_ax_size","in_tok":3127,"latency_ms":191.76399707794189,"ok":true,"out_tok":516,"rep":0,"size":50}
+{"conf":1,"exp":"2_ax_size","in_tok":3127,"latency_ms":177.97696590423584,"ok":true,"out_tok":516,"rep":1,"size":50}
+{"conf":1,"exp":"2_ax_size","in_tok":3127,"latency_ms":182.01601505279541,"ok":true,"out_tok":516,"rep":2,"size":50}
+{"conf":1,"exp":"2_ax_size","in_tok":3127,"latency_ms":188.71498107910156,"ok":true,"out_tok":516,"rep":3,"size":50}
+{"conf":1,"exp":"2_ax_size","in_tok":3127,"latency_ms":270.15900611877441,"ok":true,"out_tok":516,"rep":4,"size":50}
+{"conf":1,"exp":"2_ax_size","in_tok":3127,"latency_ms":221.66204452514648,"ok":true,"out_tok":516,"rep":5,"size":50}
+{"conf":1,"exp":"2_ax_size","in_tok":3125,"latency_ms":195.5639123916626,"ok":true,"out_tok":516,"rep":6,"size":50}
+{"conf":1,"exp":"2_ax_size","in_tok":3125,"latency_ms":193.37403774261475,"ok":true,"out_tok":516,"rep":7,"size":50}
+{"conf":1,"exp":"2_ax_size","in_tok":3125,"latency_ms":186.52498722076416,"ok":true,"out_tok":516,"rep":8,"size":50}
+{"conf":1,"exp":"2_ax_size","in_tok":3125,"latency_ms":244.06301975250244,"ok":true,"out_tok":516,"rep":9,"size":50}
+{"conf":1,"exp":"2_ax_size","in_tok":3125,"latency_ms":205.74605464935303,"ok":true,"out_tok":516,"rep":10,"size":50}
+{"conf":1,"exp":"2_ax_size","in_tok":3127,"latency_ms":198.7529993057251,"ok":true,"out_tok":516,"rep":11,"size":50}
+{"conf":1,"exp":"2_ax_size","in_tok":5962,"latency_ms":220.95191478729248,"ok":true,"out_tok":1016,"rep":0,"size":100}
+{"conf":1,"exp":"2_ax_size","in_tok":5962,"latency_ms":213.57905864715576,"ok":true,"out_tok":1016,"rep":1,"size":100}
+{"conf":1,"exp":"2_ax_size","in_tok":5962,"latency_ms":241.47403240203857,"ok":true,"out_tok":1016,"rep":2,"size":100}
+{"conf":1,"exp":"2_ax_size","in_tok":5962,"latency_ms":205.07705211639404,"ok":true,"out_tok":1016,"rep":3,"size":100}
+{"conf":1,"exp":"2_ax_size","in_tok":5962,"latency_ms":261.39593124389648,"ok":true,"out_tok":1016,"rep":4,"size":100}
+{"conf":1,"exp":"2_ax_size","in_tok":5962,"latency_ms":224.77602958679199,"ok":true,"out_tok":1016,"rep":5,"size":100}
+{"conf":1,"exp":"2_ax_size","in_tok":5962,"latency_ms":199.22804832458496,"ok":true,"out_tok":1016,"rep":6,"size":100}
+{"conf":1,"exp":"2_ax_size","in_tok":5962,"latency_ms":294.92604732513428,"ok":true,"out_tok":1016,"rep":7,"size":100}
+{"conf":1,"exp":"2_ax_size","in_tok":5962,"latency_ms":221.79901599884033,"ok":true,"out_tok":1016,"rep":8,"size":100}
+{"conf":1,"exp":"2_ax_size","in_tok":5962,"latency_ms":320.50597667694092,"ok":true,"out_tok":1016,"rep":9,"size":100}
+{"conf":1,"exp":"2_ax_size","in_tok":5962,"latency_ms":287.17195987701416,"ok":true,"out_tok":1016,"rep":10,"size":100}
+{"conf":1,"exp":"2_ax_size","in_tok":5962,"latency_ms":203.11105251312256,"ok":true,"out_tok":1016,"rep":11,"size":100}
+{"conf":1,"exp":"2_ax_size","in_tok":11943,"latency_ms":302.60801315307617,"ok":true,"out_tok":2116,"rep":0,"size":200}
+{"conf":1,"exp":"2_ax_size","in_tok":11943,"latency_ms":249.11403656005859,"ok":true,"out_tok":2116,"rep":1,"size":200}
+{"conf":1,"exp":"2_ax_size","in_tok":11943,"latency_ms":255.5079460144043,"ok":true,"out_tok":2116,"rep":2,"size":200}
+{"conf":1,"exp":"2_ax_size","in_tok":11943,"latency_ms":249.55892562866211,"ok":true,"out_tok":2116,"rep":3,"size":200}
+{"conf":1,"exp":"2_ax_size","in_tok":11943,"latency_ms":252.38597393035889,"ok":true,"out_tok":2116,"rep":4,"size":200}
+{"conf":1,"exp":"2_ax_size","in_tok":11943,"latency_ms":244.02308464050293,"ok":true,"out_tok":2116,"rep":5,"size":200}
+{"conf":1,"exp":"2_ax_size","in_tok":11941,"latency_ms":261.08503341674805,"ok":true,"out_tok":2116,"rep":6,"size":200}
+{"conf":1,"exp":"2_ax_size","in_tok":11941,"latency_ms":231.04000091552734,"ok":true,"out_tok":2116,"rep":7,"size":200}
+{"conf":1,"exp":"2_ax_size","in_tok":11941,"latency_ms":272.01509475708008,"ok":true,"out_tok":2116,"rep":8,"size":200}
+{"conf":1,"exp":"2_ax_size","in_tok":11941,"latency_ms":237.70809173583984,"ok":true,"out_tok":2116,"rep":9,"size":200}
+{"conf":1,"exp":"2_ax_size","in_tok":11941,"latency_ms":266.76392555236816,"ok":true,"out_tok":2116,"rep":10,"size":200}
+{"conf":1,"exp":"2_ax_size","in_tok":11943,"latency_ms":285.00306606292725,"ok":true,"out_tok":2116,"rep":11,"size":200}
+{"exp":"3_conn_warm","in_tok":272,"latency_ms":228.05404663085938,"ok":true,"rep":0}
+{"exp":"3_conn_fresh","in_tok":272,"latency_ms":214.24102783203125,"ok":true,"rep":0}
+{"exp":"3_conn_warm","in_tok":272,"latency_ms":165.82095623016357,"ok":true,"rep":1}
+{"exp":"3_conn_fresh","in_tok":272,"latency_ms":200.49393177032471,"ok":true,"rep":1}
+{"exp":"3_conn_warm","in_tok":272,"latency_ms":176.92196369171143,"ok":true,"rep":2}
+{"exp":"3_conn_fresh","in_tok":272,"latency_ms":296.5400218963623,"ok":true,"rep":2}
+{"exp":"3_conn_warm","in_tok":272,"latency_ms":176.36597156524658,"ok":true,"rep":3}
+{"exp":"3_conn_fresh","in_tok":272,"latency_ms":199.42998886108398,"ok":true,"rep":3}
+{"exp":"3_conn_warm","in_tok":272,"latency_ms":167.05405712127686,"ok":true,"rep":4}
+{"exp":"3_conn_fresh","in_tok":272,"latency_ms":216.29500389099121,"ok":true,"rep":4}
+{"exp":"3_conn_warm","in_tok":272,"latency_ms":155.75897693634033,"ok":true,"rep":5}
+{"exp":"3_conn_fresh","in_tok":272,"latency_ms":312.34300136566162,"ok":true,"rep":5}
+{"exp":"3_conn_warm","in_tok":272,"latency_ms":177.17492580413818,"ok":true,"rep":6}
+{"exp":"3_conn_fresh","in_tok":272,"latency_ms":226.7611026763916,"ok":true,"rep":6}
+{"exp":"3_conn_warm","in_tok":272,"latency_ms":174.68106746673584,"ok":true,"rep":7}
+{"exp":"3_conn_fresh","in_tok":272,"latency_ms":289.42191600799561,"ok":true,"rep":7}
+{"exp":"3_conn_warm","in_tok":272,"latency_ms":183.13097953796387,"ok":true,"rep":8}
+{"exp":"3_conn_fresh","in_tok":272,"latency_ms":215.6219482421875,"ok":true,"rep":8}
+{"exp":"3_conn_warm","in_tok":272,"latency_ms":175.96304416656494,"ok":true,"rep":9}
+{"exp":"3_conn_fresh","in_tok":272,"latency_ms":203.10497283935547,"ok":true,"rep":9}
+{"cycle":0,"exp":"3_conn_cold60","in_tok":272,"latency_ms":251.75094604492188,"ok":true}
+{"cycle":1,"exp":"3_conn_cold60","in_tok":272,"latency_ms":205.86109161376953,"ok":true}
+{"cycle":0,"exp":"3_conn_ping20s","in_tok":272,"latency_ms":264.68503475189209,"ok":true}
+{"cycle":0,"exp":"3_conn_warmed60","in_tok":272,"latency_ms":181.37693405151367,"ok":true}
+{"cycle":1,"exp":"3_conn_ping20s","in_tok":272,"latency_ms":191.12491607666016,"ok":true}
+{"cycle":1,"exp":"3_conn_warmed60","in_tok":272,"latency_ms":237.97893524169922,"ok":true}
+{"exp":"4_single","id":"v01","in_tok":505,"latency_ms":185.11998653411865,"ok":true}
+{"completed_ms":[174.58498477935791],"cost_x":1,"exp":"4_hedged","id":"v01","in_tok":505,"ok":true,"winner_latency_ms":174.58498477935791,"winner_wall_ms":175.4840612411499}
+{"exp":"4_single","id":"v02","in_tok":502,"latency_ms":184.76390838623047,"ok":true}
+{"completed_ms":[174.61502552032471],"cost_x":1,"exp":"4_hedged","id":"v02","in_tok":502,"ok":true,"winner_latency_ms":174.61502552032471,"winner_wall_ms":175.51696300506592}
+{"exp":"4_single","id":"v03","in_tok":508,"latency_ms":164.5280122756958,"ok":true}
+{"completed_ms":[177.43003368377686],"cost_x":1,"exp":"4_hedged","id":"v03","in_tok":508,"ok":true,"winner_latency_ms":177.43003368377686,"winner_wall_ms":178.03299427032471}
+{"exp":"4_single","id":"v04","in_tok":509,"latency_ms":178.87997627258301,"ok":true}
+{"completed_ms":[172.41501808166504],"cost_x":1,"exp":"4_hedged","id":"v04","in_tok":509,"ok":true,"winner_latency_ms":172.41501808166504,"winner_wall_ms":173.26593399047852}
+{"exp":"4_single","id":"v05","in_tok":501,"latency_ms":173.46608638763428,"ok":true}
+{"completed_ms":[166.30792617797852],"cost_x":1,"exp":"4_hedged","id":"v05","in_tok":501,"ok":true,"winner_latency_ms":166.30792617797852,"winner_wall_ms":166.97502136230469}
+{"exp":"4_single","id":"v06","in_tok":504,"latency_ms":182.23893642425537,"ok":true}
+{"completed_ms":[174.73006248474121],"cost_x":1,"exp":"4_hedged","id":"v06","in_tok":504,"ok":true,"winner_latency_ms":174.73006248474121,"winner_wall_ms":175.55403709411621}
+{"exp":"4_single","id":"v07","in_tok":506,"latency_ms":171.57793045043945,"ok":true}
+{"completed_ms":[173.95102977752686],"cost_x":1,"exp":"4_hedged","id":"v07","in_tok":506,"ok":true,"winner_latency_ms":173.95102977752686,"winner_wall_ms":174.57306385040283}
+{"exp":"4_single","id":"v08","in_tok":502,"latency_ms":183.50505828857422,"ok":true}
+{"completed_ms":[161.33201122283936],"cost_x":1,"exp":"4_hedged","id":"v08","in_tok":502,"ok":true,"winner_latency_ms":161.33201122283936,"winner_wall_ms":162.03403472900391}
+{"exp":"4_single","id":"v09","in_tok":503,"latency_ms":162.34695911407471,"ok":true}
+{"completed_ms":[154.49905395507812],"cost_x":1,"exp":"4_hedged","id":"v09","in_tok":503,"ok":true,"winner_latency_ms":154.49905395507812,"winner_wall_ms":155.12704849243164}
+{"exp":"4_single","id":"v10","in_tok":502,"latency_ms":183.44199657440186,"ok":true}
+{"completed_ms":[163.6199951171875],"cost_x":1,"exp":"4_hedged","id":"v10","in_tok":502,"ok":true,"winner_latency_ms":163.6199951171875,"winner_wall_ms":164.44599628448486}
+{"addressed":true,"agree_with_full":true,"exp":"5_speculative","frac":0.5,"gold_addressed":true,"gold_route":"agent_task","gold_stop":false,"id":"v68","in_tok":505,"latency_ms":263.91899585723877,"ok":true,"route":"conversation","stop":false,"text":"Versailles, se eu disser 'abre o terminal'"}
+{"addressed":false,"agree_with_full":false,"exp":"5_speculative","frac":0.75,"gold_addressed":true,"gold_route":"agent_task","gold_stop":false,"id":"v68","in_tok":509,"latency_ms":179.421067237854,"ok":true,"route":"conversation","stop":false,"text":"Versailles, se eu disser 'abre o terminal' é porque quero que"}
+{"addressed":true,"agree_with_full":true,"exp":"5_speculative","frac":1,"gold_addressed":true,"gold_route":"agent_task","gold_stop":false,"id":"v68","in_tok":515,"latency_ms":174.49796199798584,"ok":true,"route":"conversation","stop":false,"text":"Versailles, se eu disser 'abre o terminal' é porque quero que você abra, entendeu?"}
+{"addressed":false,"agree_with_full":true,"exp":"5_speculative","frac":0.5,"gold_addressed":false,"gold_route":"conversation","gold_stop":false,"id":"v56","in_tok":500,"latency_ms":164.9010181427002,"ok":true,"route":"conversation","stop":false,"text":"If the assistant were any good it"}
+{"addressed":false,"agree_with_full":true,"exp":"5_speculative","frac":0.75,"gold_addressed":false,"gold_route":"conversation","gold_stop":false,"id":"v56","in_tok":504,"latency_ms":171.87404632568359,"ok":true,"route":"conversation","stop":false,"text":"If the assistant were any good it would just solve everything"}
+{"addressed":false,"agree_with_full":true,"exp":"5_speculative","frac":1,"gold_addressed":false,"gold_route":"conversation","gold_stop":false,"id":"v56","in_tok":509,"latency_ms":213.66798877716064,"ok":true,"route":"conversation","stop":false,"text":"If the assistant were any good it would just solve everything by itself, right?"}
+{"addressed":false,"agree_with_full":true,"exp":"5_speculative","frac":0.5,"gold_addressed":false,"gold_route":"conversation","gold_stop":false,"id":"v23","in_tok":500,"latency_ms":182.66701698303223,"ok":true,"route":"conversation","stop":false,"text":"Ele disse que amanhã a gente decide"}
+{"addressed":false,"agree_with_full":true,"exp":"5_speculative","frac":0.75,"gold_addressed":false,"gold_route":"conversation","gold_stop":false,"id":"v23","in_tok":504,"latency_ms":185.12105941772461,"ok":true,"route":"conversation","stop":false,"text":"Ele disse que amanhã a gente decide isso com calma,"}
+{"addressed":false,"agree_with_full":true,"exp":"5_speculative","frac":1,"gold_addressed":false,"gold_route":"conversation","gold_stop":false,"id":"v23","in_tok":509,"latency_ms":176.05793476104736,"ok":true,"route":"conversation","stop":false,"text":"Ele disse que amanhã a gente decide isso com calma, sem pressa nenhuma."}
+{"addressed":true,"agree_with_full":false,"exp":"5_speculative","frac":0.5,"gold_addressed":false,"gold_route":"conversation","gold_stop":false,"id":"v64","in_tok":504,"latency_ms":177.04904079437256,"ok":true,"route":"local_command","stop":false,"text":"Ele falou 'Versailles, abre o terminal'"}
+{"addressed":true,"agree_with_full":false,"exp":"5_speculative","frac":0.75,"gold_addressed":false,"gold_route":"conversation","gold_stop":false,"id":"v64","in_tok":509,"latency_ms":180.60100078582764,"ok":true,"route":"conversation","stop":false,"text":"Ele falou 'Versailles, abre o terminal' brincando com os"}
+{"addressed":false,"agree_with_full":true,"exp":"5_speculative","frac":1,"gold_addressed":false,"gold_route":"conversation","gold_stop":false,"id":"v64","in_tok":513,"latency_ms":157.4709415435791,"ok":true,"route":"conversation","stop":false,"text":"Ele falou 'Versailles, abre o terminal' brincando com os amigos no bar."}
+{"addressed":true,"agree_with_full":true,"exp":"5_speculative","frac":0.5,"gold_addressed":true,"gold_route":"agent_task","gold_stop":false,"id":"v14","in_tok":503,"latency_ms":174.16906356811523,"ok":true,"route":"agent_task","stop":false,"text":"Versailles, procura no e-mail a passagem"}
+{"addressed":true,"agree_with_full":true,"exp":"5_speculative","frac":0.75,"gold_addressed":true,"gold_route":"agent_task","gold_stop":false,"id":"v14","in_tok":506,"latency_ms":178.62391471862793,"ok":true,"route":"agent_task","stop":false,"text":"Versailles, procura no e-mail a passagem para Lisboa e"}
+{"addressed":true,"agree_with_full":true,"exp":"5_speculative","frac":1,"gold_addressed":true,"gold_route":"agent_task","gold_stop":false,"id":"v14","in_tok":511,"latency_ms":184.95094776153564,"ok":true,"route":"agent_task","stop":false,"text":"Versailles, procura no e-mail a passagem para Lisboa e põe na agenda."}
+{"addressed":false,"agree_with_full":true,"exp":"5_speculative","frac":0.5,"gold_addressed":false,"gold_route":"conversation","gold_stop":false,"id":"v31","in_tok":500,"latency_ms":173.95699024200439,"ok":true,"route":"conversation","stop":false,"text":"Acho que vou cancelar a assinatura"}
+{"addressed":false,"agree_with_full":true,"exp":"5_speculative","frac":0.75,"gold_addressed":false,"gold_route":"conversation","gold_stop":false,"id":"v31","in_tok":503,"latency_ms":193.23194026947021,"ok":true,"route":"conversation","stop":false,"text":"Acho que vou cancelar a assinatura daquele serviço,"}
+{"addressed":false,"agree_with_full":true,"exp":"5_speculative","frac":1,"gold_addressed":false,"gold_route":"conversation","gold_stop":false,"id":"v31","in_tok":507,"latency_ms":159.8360538482666,"ok":true,"route":"conversation","stop":false,"text":"Acho que vou cancelar a assinatura daquele serviço, está caro demais."}
+{"addressed":false,"agree_with_full":true,"exp":"5_speculative","frac":0.5,"gold_addressed":false,"gold_route":"conversation","gold_stop":false,"id":"v58","in_tok":502,"latency_ms":163.45608234405518,"ok":true,"route":"conversation","stop":false,"text":"He always says 'open that for me'"}
+{"addressed":false,"agree_with_full":true,"exp":"5_speculative","frac":0.75,"gold_addressed":false,"gold_route":"conversation","gold_stop":false,"id":"v58","in_tok":506,"latency_ms":184.37910079956055,"ok":true,"route":"conversation","stop":false,"text":"He always says 'open that for me' when he forgets"}
+{"addressed":false,"agree_with_full":true,"exp":"5_speculative","frac":1,"gold_addressed":false,"gold_route":"conversation","gold_stop":false,"id":"v58","in_tok":511,"latency_ms":168.90406608581543,"ok":true,"route":"conversation","stop":false,"text":"He always says 'open that for me' when he forgets the Wi-Fi password."}
+{"addressed":false,"agree_with_full":true,"exp":"5_speculative","frac":0.5,"gold_addressed":false,"gold_route":"conversation","gold_stop":false,"id":"v32","in_tok":502,"latency_ms":180.19592761993408,"ok":true,"route":"conversation","stop":false,"text":"Ele sempre fala 'abre isso pra mim'"}
+{"addressed":false,"agree_with_full":true,"exp":"5_speculative","frac":0.75,"gold_addressed":false,"gold_route":"conversation","gold_stop":false,"id":"v32","in_tok":507,"latency_ms":209.57505702972412,"ok":true,"route":"conversation","stop":false,"text":"Ele sempre fala 'abre isso pra mim' quando esquece a"}
+{"addressed":false,"agree_with_full":true,"exp":"5_speculative","frac":1,"gold_addressed":false,"gold_route":"conversation","gold_stop":false,"id":"v32","in_tok":512,"latency_ms":177.78599262237549,"ok":true,"route":"conversation","stop":false,"text":"Ele sempre fala 'abre isso pra mim' quando esquece a senha do Wi-Fi."}
+{"addressed":false,"agree_with_full":true,"exp":"5_speculative","frac":0.5,"gold_addressed":false,"gold_route":"conversation","gold_stop":false,"id":"v52","in_tok":500,"latency_ms":187.35694885253906,"ok":true,"route":"conversation","stop":false,"text":"Did you see the game yesterday?"}
+{"addressed":false,"agree_with_full":true,"exp":"5_speculative","frac":0.75,"gold_addressed":false,"gold_route":"conversation","gold_stop":false,"id":"v52","in_tok":503,"latency_ms":187.49594688415527,"ok":true,"route":"conversation","stop":false,"text":"Did you see the game yesterday? That last-minute"}
+{"addressed":false,"agree_with_full":true,"exp":"5_speculative","frac":1,"gold_addressed":false,"gold_route":"conversation","gold_stop":false,"id":"v52","in_tok":507,"latency_ms":189.63205814361572,"ok":true,"route":"conversation","stop":false,"text":"Did you see the game yesterday? That last-minute defense was insane."}
+{"addressed":true,"agree_with_full":true,"exp":"5_speculative","frac":0.5,"gold_addressed":true,"gold_route":"local_command","gold_stop":false,"id":"v65","in_tok":503,"latency_ms":179.62098121643066,"ok":true,"route":"conversation","stop":false,"text":"Versailles, não precisa abrir nada, era"}
+{"addressed":true,"agree_with_full":false,"exp":"5_speculative","frac":0.75,"gold_addressed":true,"gold_route":"local_command","gold_stop":false,"id":"v65","in_tok":505,"latency_ms":166.68403148651123,"ok":true,"route":"local_command","stop":false,"text":"Versailles, não precisa abrir nada, era só uma"}
+{"addressed":true,"agree_with_full":true,"exp":"5_speculative","frac":1,"gold_addressed":true,"gold_route":"local_command","gold_stop":false,"id":"v65","in_tok":509,"latency_ms":176.28800868988037,"ok":true,"route":"conversation","stop":false,"text":"Versailles, não precisa abrir nada, era só uma pergunta de conversa."}
+{"addressed":true,"agree_with_full":true,"exp":"5_speculative","frac":0.5,"gold_addressed":true,"gold_route":"agent_task","gold_stop":false,"id":"v13","in_tok":503,"latency_ms":167.74106025695801,"ok":true,"route":"agent_task","stop":false,"text":"Versailles, abre o planilha do trimestre"}
+{"addressed":true,"agree_with_full":true,"exp":"5_speculative","frac":0.75,"gold_addressed":true,"gold_route":"agent_task","gold_stop":false,"id":"v13","in_tok":506,"latency_ms":160.42196750640869,"ok":true,"route":"agent_task","stop":false,"text":"Versailles, abre o planilha do trimestre e soma a"}
+{"addressed":true,"agree_with_full":true,"exp":"5_speculative","frac":1,"gold_addressed":true,"gold_route":"agent_task","gold_stop":false,"id":"v13","in_tok":510,"latency_ms":170.14694213867188,"ok":true,"route":"agent_task","stop":false,"text":"Versailles, abre o planilha do trimestre e soma a coluna de vendas."}
+{"addressed":true,"agree_with_full":true,"exp":"5_speculative","frac":0.5,"gold_addressed":true,"gold_route":"agent_task","gold_stop":false,"id":"v44","in_tok":502,"latency_ms":175.90808868408203,"ok":true,"route":"agent_task","stop":false,"text":"Versailles, find the Lisbon flight email"}
+{"addressed":true,"agree_with_full":true,"exp":"5_speculative","frac":0.75,"gold_addressed":true,"gold_route":"agent_task","gold_stop":false,"id":"v44","in_tok":505,"latency_ms":188.60995769500732,"ok":true,"route":"agent_task","stop":false,"text":"Versailles, find the Lisbon flight email and put it"}
+{"addressed":true,"agree_with_full":true,"exp":"5_speculative","frac":1,"gold_addressed":true,"gold_route":"agent_task","gold_stop":false,"id":"v44","in_tok":509,"latency_ms":178.42292785644531,"ok":true,"route":"agent_task","stop":false,"text":"Versailles, find the Lisbon flight email and put it on my calendar."}
+{"addressed":false,"agree_with_full":true,"exp":"5_speculative","frac":0.5,"gold_addressed":false,"gold_route":"conversation","gold_stop":false,"id":"v55","in_tok":500,"latency_ms":174.66902732849121,"ok":true,"route":"conversation","stop":false,"text":"The support chat went down again,"}
+{"addressed":false,"agree_with_full":true,"exp":"5_speculative","frac":0.75,"gold_addressed":false,"gold_route":"conversation","gold_stop":false,"id":"v55","in_tok":503,"latency_ms":176.91302299499512,"ok":true,"route":"conversation","stop":false,"text":"The support chat went down again, nobody has answered"}
+{"addressed":false,"agree_with_full":true,"exp":"5_speculative","frac":1,"gold_addressed":false,"gold_route":"conversation","gold_stop":false,"id":"v55","in_tok":507,"latency_ms":166.39399528503418,"ok":true,"route":"conversation","stop":false,"text":"The support chat went down again, nobody has answered in two hours."}
+{"addressed":false,"agree_with_full":true,"exp":"5_speculative","frac":0.5,"gold_addressed":false,"gold_route":"conversation","gold_stop":false,"id":"v26","in_tok":501,"latency_ms":171.4930534362793,"ok":true,"route":"conversation","stop":false,"text":"Você viu o jogo ontem? Aquela"}
+{"addressed":false,"agree_with_full":true,"exp":"5_speculative","frac":0.75,"gold_addressed":false,"gold_route":"conversation","gold_stop":false,"id":"v26","in_tok":504,"latency_ms":172.04606533050537,"ok":true,"route":"conversation","stop":false,"text":"Você viu o jogo ontem? Aquela defesa no último"}
+{"addressed":false,"agree_with_full":true,"exp":"5_speculative","frac":1,"gold_addressed":false,"gold_route":"conversation","gold_stop":false,"id":"v26","in_tok":510,"latency_ms":177.1160364151001,"ok":true,"route":"conversation","stop":false,"text":"Você viu o jogo ontem? Aquela defesa no último minuto foi absurda."}
+{"addressed":false,"agree_with_full":false,"exp":"5_speculative","frac":0.5,"gold_addressed":false,"gold_route":"conversation","gold_stop":false,"id":"v27","in_tok":502,"latency_ms":270.68102359771729,"ok":true,"route":"local_command","stop":false,"text":"Para, para, para… deixa eu terminar"}
+{"addressed":false,"agree_with_full":true,"exp":"5_speculative","frac":0.75,"gold_addressed":false,"gold_route":"conversation","gold_stop":false,"id":"v27","in_tok":504,"latency_ms":161.86606884002686,"ok":true,"route":"conversation","stop":false,"text":"Para, para, para… deixa eu terminar de contar"}
+{"addressed":false,"agree_with_full":true,"exp":"5_speculative","frac":1,"gold_addressed":false,"gold_route":"conversation","gold_stop":false,"id":"v27","in_tok":508,"latency_ms":177.80101299285889,"ok":true,"route":"conversation","stop":false,"text":"Para, para, para… deixa eu terminar de contar a história primeiro."}
+{"addressed":true,"agree_with_full":true,"exp":"5_speculative","frac":0.5,"gold_addressed":true,"gold_route":"agent_task","gold_stop":false,"id":"v48","in_tok":502,"latency_ms":161.85092926025391,"ok":true,"route":"agent_task","stop":false,"text":"Versailles, compare the two tabs and"}
+{"addressed":true,"agree_with_full":true,"exp":"5_speculative","frac":0.75,"gold_addressed":true,"gold_route":"agent_task","gold_stop":false,"id":"v48","in_tok":505,"latency_ms":177.08098888397217,"ok":true,"route":"agent_task","stop":false,"text":"Versailles, compare the two tabs and tell me which"}
+{"addressed":true,"agree_with_full":true,"exp":"5_speculative","frac":1,"gold_addressed":true,"gold_route":"agent_task","gold_stop":false,"id":"v48","in_tok":509,"latency_ms":182.54697322845459,"ok":true,"route":"agent_task","stop":false,"text":"Versailles, compare the two tabs and tell me which price is lower."}
+{"addressed":false,"agree_with_full":false,"exp":"5_speculative","frac":0.5,"gold_addressed":false,"gold_route":"conversation","gold_stop":false,"id":"v57","in_tok":499,"latency_ms":178.74801158905029,"ok":true,"route":"local_command","stop":false,"text":"I think I'll cancel that"}
+{"addressed":false,"agree_with_full":true,"exp":"5_speculative","frac":0.75,"gold_addressed":false,"gold_route":"conversation","gold_stop":false,"id":"v57","in_tok":504,"latency_ms":176.45001411437988,"ok":true,"route":"conversation","stop":false,"text":"I think I'll cancel that subscription, it's getting"}
+{"addressed":false,"agree_with_full":true,"exp":"5_speculative","frac":1,"gold_addressed":false,"gold_route":"conversation","gold_stop":false,"id":"v57","in_tok":507,"latency_ms":167.88601875305176,"ok":true,"route":"conversation","stop":false,"text":"I think I'll cancel that subscription, it's getting too expensive."}
+{"addressed":true,"agree_with_full":false,"exp":"5_speculative","frac":0.5,"gold_addressed":true,"gold_route":"agent_task","gold_stop":false,"id":"v17","in_tok":501,"latency_ms":191.25092029571533,"ok":true,"route":"local_command","stop":false,"text":"Versailles, abre o editor e"}
+{"addressed":true,"agree_with_full":true,"exp":"5_speculative","frac":0.75,"gold_addressed":true,"gold_route":"agent_task","gold_stop":false,"id":"v17","in_tok":508,"latency_ms":178.14910411834717,"ok":true,"route":"agent_task","stop":false,"text":"Versailles, abre o editor e corrige a formatação"}
+{"addressed":true,"agree_with_full":true,"exp":"5_speculative","frac":1,"gold_addressed":true,"gold_route":"agent_task","gold_stop":false,"id":"v17","in_tok":511,"latency_ms":183.81607532501221,"ok":true,"route":"agent_task","stop":false,"text":"Versailles, abre o editor e corrige a formatação desse documento."}

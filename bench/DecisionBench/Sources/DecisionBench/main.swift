@@ -487,10 +487,11 @@ enum Main {
         case "ax-choice": await runAXChoice()
         case "ax-screenshot": await runAXScreenshot(limit: limit ?? 15)
         case "box": await runBox(limit: limit ?? 60)
+        case "latency": await runLatency()
         case "all":
             await runVoiceText(); await runInjection(); await runGroundingChoice(limit: limit ?? 80); await runBox(limit: limit ?? 60)
         default:
-            print("Unknown mode \(mode). Use voice-text|voice-audio|injection|grounding-choice|box|all")
+            print("Unknown mode \(mode). Use voice-text|voice-audio|injection|grounding-choice|box|latency|all")
         }
     }
 }
