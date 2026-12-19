@@ -1,0 +1,140 @@
+import Foundation
+
+/// The destination decided for one utterance by the local FastPath.
+public enum FastPathRoute: String, Sendable, Hashable, Codable, CaseIterable {
+    case local
+    case decision
+    case planner
+    case ignore
+}
+
+/// Why the FastPath reached its route; diagnostics for logs and tests.
+public enum FastPathReason: String, Sendable, Hashable, Codable, CaseIterable {
+    case stopPhrase
+    case wakeWord
+    case openSessionCommand
+    case uniqueCommand
+    case repeatLastAction
+    case noMatch
+    case multipleMatches
+    case noReferent
+    case compositeCommand
+    case unresolvedTarget
+    case incompleteUtterance
+    case trivialFragment
+    case notAddressed
+    case openEndedTask
+    /// Volume intent that the current `KeyName` enum cannot yet serialize
+    /// (no volume keys exist — corpus drift, see notas-1b). Routed `.local`
+    /// with no canonical action until the contract gains volume keys.
+    case volumeUp
+    case volumeDown
+    case volumeMute
+}
+
+/// The outcome of one local FastPath evaluation.
+public struct FastPathDecision: Sendable, Hashable {
+    /// Whether the utterance is addressed to the assistant.
+    public var addressed: Bool
+    /// Whether the utterance is a stop/pause command (route stays `.local`, actions empty).
+    public var stop: Bool
+    /// The destination decided locally.
+    public var route: FastPathRoute
+    /// Canonical actions already parsed; non-empty only for `.local` non-stop decisions.
+    public var actions: [Action]
+    /// Diagnostic reason for the route.
+    public var reason: FastPathReason?
+
+    public init(
+        addressed: Bool,
+        stop: Bool,
+        route: FastPathRoute,
+        actions: [Action] = [],
+        reason: FastPathReason? = nil
+    ) {
+        self.addressed = addressed
+        self.stop = stop
+        self.route = route
+        self.actions = actions
+        self.reason = reason
+    }
+
+    /// The canonical lines for `actions`, or empty when an action cannot serialize.
+    public var actionLines: [String] {
+        actions.compactMap { try? $0.line }
+    }
+}
+
+/// Tunables for the local FastPath (docs/arquitetura/fastpath.md §1.2, §4, §7).
+public struct FastPathConfig: Sendable, Hashable, Codable {
+    /// Silence after which an open session expires; default 8 s.
+    public var followUpTimeout: Duration
+    /// Normalized wake-word variants accepted in wake position (pt-BR/en STT errors).
+    public var wakeWordVariants: [String]
+    /// Normalized spoken app name -> canonical app name (pt-BR/en aliases).
+    public var appAliases: [String: String]
+    /// Normalized stop phrases (verb position only, fastpath.md §2).
+    public var stopPhrases: [String]
+
+    public init(
+        followUpTimeout: Duration = .seconds(8),
+        wakeWordVariants: [String] = FastPathConfig.defaultWakeWordVariants,
+        appAliases: [String: String] = FastPathConfig.defaultAppAliases,
+        stopPhrases: [String] = FastPathConfig.defaultStopPhrases
+    ) {
+        self.followUpTimeout = followUpTimeout
+        self.wakeWordVariants = wakeWordVariants
+        self.appAliases = appAliases
+        self.stopPhrases = stopPhrases
+    }
+
+    /// Default config proposed in fastpath.md.
+    public static let `default` = FastPathConfig()
+
+    /// Wake-word variants from fastpath.md §1.1, already normalized.
+    public static let defaultWakeWordVariants: [String] = [
+        "versailles", "versai", "versaie", "versalhes", "velsailles", "versalies",
+        "versails", "fersailles"
+    ]
+
+    /// App aliases from fastpath.md §4.5, keyed by normalized spoken name.
+    public static let defaultAppAliases: [String: String] = [
+        "chrome": "Google Chrome",
+        "google chrome": "Google Chrome",
+        "chyrome": "Google Chrome",
+        "safari": "Safari",
+        "saafari": "Safari",
+        "configuracoes": "System Settings",
+        "configuracao": "System Settings",
+        "ajustes": "System Settings",
+        "ajustes do sistema": "System Settings",
+        "preferencias do sistema": "System Settings",
+        "settings": "System Settings",
+        "system settings": "System Settings",
+        "zap": "WhatsApp",
+        "whatsapp": "WhatsApp",
+        "terminal": "Terminal",
+        "terninal": "Terminal",
+        "termimal": "Terminal",
+        "word": "Microsoft Word",
+        "microsoft word": "Microsoft Word",
+        "excel": "Microsoft Excel",
+        "microsoft excel": "Microsoft Excel",
+        "xcode": "Xcode",
+        "finder": "Finder",
+        "mail": "Mail",
+        "correio": "Mail",
+        "spotify": "Spotify"
+    ]
+
+    /// Stop phrases from fastpath.md §2 (normalized), verb position only.
+    public static let defaultStopPhrases: [String] = [
+        "para", "pare", "para tudo", "pare com isso", "para de agi", "para de agir",
+        "chega", "chega de agir", "cancela", "cancela isso", "cancela tudo",
+        "aborta", "interrompe", "interrompe isso",
+        "pausa", "pausar", "espera", "espera ai", "espera um pouco", "aguenta ai", "segura ai",
+        "pode parar", "pode parar agora",
+        "stop", "stop it", "stop now", "halt", "cancel", "cancel that", "abort",
+        "pause", "wait", "hold on", "hang on", "never mind"
+    ]
+}

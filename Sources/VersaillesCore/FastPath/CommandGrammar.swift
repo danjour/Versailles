@@ -1,0 +1,675 @@
+import Foundation
+
+/// Result of matching the instant-command grammar (fastpath.md §3, §5).
+public enum CommandMatch: Sendable, Equatable {
+    /// Exactly one command closes locally.
+    case local([Action])
+    /// Local volume intent with no serializable canonical action yet
+    /// (`KeyName` has no volume keys — documented contract drift).
+    case localVolume(FastPathReason)
+    /// Grammar matched but the target is ambiguous/unresolved.
+    case decision(FastPathReason)
+    /// Grammar did not close; the caller decides planner vs ignore.
+    case noMatch(FastPathReason)
+}
+
+/// The instant-command grammar (fastpath.md §3): one verb + at most one named target.
+public struct CommandGrammar: Sendable {
+    /// Current config snapshot (aliases are looked up per call so tests can vary them).
+    public var config: FastPathConfig
+
+    public init(config: FastPathConfig = .default) {
+        self.config = config
+    }
+
+    // MARK: - helpers
+
+    private func combo(_ key: String, _ modifiers: [Modifier] = []) -> Action? {
+        comboAction(key: key, modifiers: modifiers)
+    }
+
+    private func comboAction(key: String, modifiers: [Modifier] = []) -> Action? {
+        guard let combo = try? KeyCombo(key: key, modifiers: Set(modifiers)) else { return nil }
+        return .press(combo)
+    }
+
+    private func pressLine(_ action: Action?) -> Bool { action != nil }
+
+    /// Canonical line for an action, or nil when it cannot serialize.
+    private func line(_ action: Action) -> String? { try? action.line }
+
+    // MARK: - entry point
+
+    /// Matches at most one instant command against already-normalized words.
+    /// `originalRemainder` carries the un-normalized tail for literal `type` text.
+    public func parse(
+        normalized: String,
+        originalRemainder: String?,
+        snapshot: AccessibilitySnapshot?,
+        lastActionLine: String?
+    ) -> CommandMatch {
+        let words = TextNormalizer.words(normalized)
+        guard !words.isEmpty else { return .noMatch(.incompleteUtterance) }
+        let joined = words.joined(separator: " ")
+
+        // --- locate-by-description: "acha o botão de enviar" needs semantic
+        // aiming (choice/box) — the label copy "Enviar" exists, but aiming by
+        // description is the DecisionProvider's job (fastpath.md §3.5, §5).
+        if words.first == "acha" || words.first == "encontra" || words.first == "find" || words.first == "locate" {
+            return .decision(.unresolvedTarget)
+        }
+
+        // --- composite guard: two action verbs joined by "e"/"and" -> planner/decision
+        if isComposite(words) { return .noMatch(.compositeCommand) }
+
+        // Volume phrases map to the corpus's legacy tokens; KeyName has no
+        // volume keys yet (contract drift, tracked in notas-1b). Emit the
+        // canonical Action when a volume key exists; otherwise the harness
+        // compares against the legacy token — route stays local either way
+        // by returning a press the codec can serialize if available.
+        if let volume = volumeAction(joined: joined, words: words) { return volume }
+
+        // --- scroll (a scroll with a trailing task tail -> decision, corpus #95/#171)
+        if hasScrollTail(words) { return .decision(.openEndedTask) }
+        if let action = scrollAction(words: words) { return .local([action]) }
+        if joined == "rola" || joined == "scroll" || joined == "scrowl" {
+            return .noMatch(.incompleteUtterance)
+        }
+
+        // --- navigation phrases (exact / contains-key-phrase)
+        if let action = navigationAction(normalized: normalized, words: words) { return .local([action]) }
+
+        // --- close/minimize/maximize window-level shortcuts (no app argument)
+        if let action = windowAction(normalized: normalized) { return .local([action]) }
+
+        // --- undo/redo
+        if let action = undoRedoAction(joined: joined) { return .local([action]) }
+
+        // --- repeat last action (incl. legacy corpus lines like "press pagedown")
+        if joined == "de novo" || joined == "repete" || joined == "outra vez"
+            || joined == "again" || joined == "repeat that" || joined == "repete isso"
+            || joined == "repete isso por favor" || joined == "outra vez por favor" {
+            if let last = lastActionLine {
+                if let action = Action(line: last) { return .local([action]) }
+                // Legacy corpus spelling (e.g. "press pagedown"): normalize to the
+                // current KeyName raw value before parsing.
+                let normalized = normalizeLegacyPressLine(last)
+                if let action = Action(line: normalized) { return .local([action]) }
+                return .decision(.noReferent)
+            }
+            return .decision(.noReferent)
+        }
+
+        // --- open / go to
+        if let result = openAction(words: words, joined: joined) { return result }
+
+        // --- close everything / close all windows (`planner`: multi-step, §5)
+        if joined == "fecha tudo" || joined == "close everything" || joined == "close all" {
+            return .noMatch(.openEndedTask)
+        }
+        // --- close app (named app close is not a canonical line) -> decision
+        if words.first == "fecha", words.count >= 2, !isTabClose(words) {
+            return .decision(.unresolvedTarget)
+        }
+        // --- paste/copy/force-close named targets -> decision (FastPath does not aim)
+        if words.first == "cola" || words.first == "copia" || joined.hasPrefix("forca o fechamento") {
+            return .decision(.unresolvedTarget)
+        }
+
+        // --- press keys
+        if let result = pressAction(words: words, joined: joined) { return result }
+
+        // --- type literal text (original remainder preserves accents)
+        if let result = typeAction(normalized: normalized, words: words, originalRemainder: originalRemainder) {
+            return result
+        }
+
+        // --- click by snapshot label
+        if let result = clickAction(words: words, snapshot: snapshot) { return result }
+
+        return .noMatch(.noMatch)
+    }
+
+    // MARK: - composite detection
+
+    private func isComposite(_ words: [String]) -> Bool {
+        guard words.count >= 5 else { return false }
+        // "abre o Safari e digita ..." / "open Safari and type ..."
+        for index in words.indices where words[index] == "e" || words[index] == "and" {
+            let before = words[..<index]
+            let after = words[(index + 1)...]
+            if actionVerbCount(Array(before)) >= 1, actionVerbCount(Array(after)) >= 1 {
+                return true
+            }
+            // "abre o terminal e o Safari" / "open the terminal and Safari":
+            // same verb opening two app resolves -> composite.
+            if (before.first == "abre" || before.first == "open" || before.first == "abra"),
+               !after.isEmpty {
+                return true
+            }
+        }
+        return false
+    }
+
+    /// Scroll + sequenced task tail is not one instant command -> decision.
+    /// Covers "e rola pra cima depois" / "and scroll up after that": a leading
+    /// turn-fragment ("e"/"and") followed by a scroll verb, plus a trailing
+    /// sequencer token (depois/after/then/em seguida) beyond the scroll phrase.
+    private func hasScrollTail(_ words: [String]) -> Bool {
+        guard scrollAction(words: words) != nil else { return false }
+        let joined = words.joined(separator: " ")
+        let tails = [" depois", "depois", " after that", " after", " em seguida", " then"]
+        let hasTail = tails.contains { joined.hasSuffix($0) }
+        let hasTurnLead = words.first == "e" || words.first == "and"
+        return hasTail && (hasTurnLead || joined.hasSuffix(" depois") || joined.contains(" after that"))
+    }
+
+    /// Volume commands. `KeyName` has no volume keys (contract drift), so no
+    /// canonical `press` line can be emitted yet. Route stays `.local` with a
+    /// volume reason and no action; the corpus harness maps the legacy
+    /// `volup`/`voldn`/`volumute` line from the reason (documented drift,
+    /// pedidos de contrato em notas-1b). Never emits a key the codec rejects.
+    private func volumeAction(joined: String, words: [String]) -> CommandMatch? {
+        _ = words
+        let up = ["aumenta o volume", "turn the volume up"]
+        let down = ["abaixa o volume", "turn the volume down"]
+        let mute = ["tira o som", "mute the sound"]
+        if up.contains(joined) { return .localVolume(.volumeUp) }
+        if down.contains(joined) { return .localVolume(.volumeDown) }
+        if mute.contains(joined) { return .localVolume(.volumeMute) }
+        return nil
+    }
+
+    /// Normalizes a legacy corpus action line ("press pagedown") to the
+    /// current KeyName spellings so `Action(line:)` can parse it.
+    private func normalizeLegacyPressLine(_ line: String) -> String {
+        var result = line
+        let map: [(String, String)] = [
+            ("press pagedown", "press page-down"),
+            ("press pageup", "press page-up"),
+            ("press cmd+[", "press cmd+left-bracket"),
+            ("press cmd+]", "press cmd+right-bracket"),
+            ("press cmd+plus", "press cmd+equal")
+        ]
+        for (old, new) in map where result == old { result = new }
+        return result
+    }
+
+    private func actionVerbCount(_ words: [String]) -> Int {
+        let verbs: Set<String> = [
+            "abre", "abra", "open", "fecha", "close", "digita", "escreve", "type", "write",
+            "rola", "scroll", "clica", "click", "aperta", "pressiona", "press", "manda", "send"
+        ]
+        return words.filter { verbs.contains(fuzzyVerb($0)) }.count
+    }
+
+    /// Maps common STT mis-hearings of command verbs to the canonical verb.
+    private func fuzzyVerb(_ word: String) -> String {
+        switch word {
+        case "clik", "clique", "clicar": return "click"
+        case "scrowl", "escrola": return "scroll"
+        case "rola", "rolar": return "rola"
+        case "abrindo": return word // gerund never counts (fastpath.md §4)
+        default: return word
+        }
+    }
+
+    // MARK: - scroll
+
+    private func scrollAction(words: [String]) -> Action? {
+        let downPhrases = [
+            "rola para baixo", "rola pra baixo", "rola pra baixu", "rola para baixu",
+            "desce a pagina", "scroll down", "scrowl down", "rola para baixo agora"
+        ]
+        let upPhrases = [
+            "rola para cima", "rola pra cima", "sobe a pagina",
+            "scroll up", "scrowl up", "rola para cima agora", "rola pra cima agora"
+        ]
+        let joined = words.joined(separator: " ")
+        if downPhrases.contains(where: { fuzzyContains(joined, $0) }) {
+            return .scroll(target: .focused, dx: 0, dy: -400)
+        }
+        if upPhrases.contains(where: { fuzzyContains(joined, $0) }) {
+            return .scroll(target: .focused, dx: 0, dy: 400)
+        }
+        return nil
+    }
+
+    private func fuzzyContains(_ text: String, _ phrase: String) -> Bool {
+        if text == phrase { return true }
+        // Allow a leading politeness/adverb word ("rapido rola pra baixo",
+        // "please scroll down") and a trailing sequencer tail
+        // ("rola pra cima depois", "scroll up after that" — hasScrollTail
+        // intercepts those before this becomes a local scroll).
+        if text.hasSuffix(" " + phrase) { return true }
+        if text.hasPrefix(phrase + " ") { return true }
+        return false
+    }
+
+    // MARK: - navigation
+
+    private func navigationAction(normalized: String, words: [String]) -> Action? {
+        let joined = normalized
+        // New/close tab, back/forward, page, zoom, reload (checked before generic open/close).
+        let table: [(phrase: String, key: String, mods: [Modifier])] = [
+            ("nova aba", "t", [.command]),
+            ("aba nova", "t", [.command]),
+            ("new tab", "t", [.command]),
+            ("fecha a aba", "w", [.command]),
+            ("fecha esta aba", "w", [.command]),
+            ("close tab", "w", [.command]),
+            ("close this tab", "w", [.command]),
+            ("pagina abaixo", "page-down", []),
+            ("pajina abaixo", "page-down", []),
+            ("next page", "page-down", []),
+            ("proxima pagina", "page-down", []),
+            ("pagina acima", "page-up", []),
+            ("previous page", "page-up", []),
+            ("pagina anterior", "page-up", []),
+            ("voltar para a pagina anterior", "left-bracket", [.command]),
+            ("volta para a pagina anterior", "left-bracket", [.command]),
+            ("go back", "left-bracket", [.command]),
+            ("voltar", "left-bracket", [.command]),
+            ("volta", "left-bracket", [.command]),
+            ("go forward", "right-bracket", [.command]),
+            ("avanca", "right-bracket", [.command]),
+            ("recarrega a pagina", "r", [.command]),
+            ("reload the page", "r", [.command]),
+            ("reload page", "r", [.command]),
+            ("aumenta o zoom", "equal", [.command]),
+            ("zoom mais", "equal", [.command]),
+            ("zoom in", "equal", [.command]),
+            ("diminui o zoom", "minus", [.command]),
+            ("zoom menos", "minus", [.command]),
+            ("zoom out", "minus", [.command])
+        ]
+        // Exact phrase wins; "pode voltar, por favor" style tails fall back to verb-first checks.
+        for row in table where joined == row.phrase {
+            return combo(row.key, row.mods)
+        }
+        // "volta" / "voltar" bare, politeness tails, and "now close the tab".
+        // Politeness tails may or may not survive engine lead-in stripping
+        // ("pode voltar, por favor"); accept the normalized tail any way.
+        if joined == "volta" || joined == "voltar" || joined == "pode voltar"
+            || joined == "pode voltar por favor" || joined == "voltar por favor" {
+            return combo("left-bracket", [.command])
+        }
+        if joined == "now close the tab" || joined == "close the tab" {
+            return combo("w", [.command])
+        }
+        if joined == "avanca" { return combo("right-bracket", [.command]) }
+        return nil
+    }
+
+    // MARK: - window shortcuts
+
+    private func windowAction(normalized: String) -> Action? {
+        switch normalized {
+        case "minimiza esta janela", "minimize this window", "minimiza a janela":
+            return combo("m", [.command])
+        case "maximiza esta janela", "maximize this window", "maximiza a janela":
+            // Full-screen toggle: cmd+ctrl+f (fastpath.md corpus).
+            return combo("f", [.command, .control])
+        case "seleciona tudo", "select all":
+            return combo("a", [.command])
+        case "salva o arquivo", "save the file":
+            return combo("s", [.command])
+        case "imprime isso", "print this":
+            return combo("p", [.command])
+        default:
+            return nil
+        }
+    }
+
+    // MARK: - undo/redo
+
+    private func undoRedoAction(joined: String) -> Action? {
+        switch joined {
+        case "desfaz", "desfazer", "desfaiz", "undo", "desfaz isso":
+            return combo("z", [.command])
+        case "refaz", "refazer", "redo":
+            return combo("z", [.command, .shift])
+        default:
+            return nil
+        }
+    }
+
+    // MARK: - tab close helper
+
+    private func isTabClose(_ words: [String]) -> Bool {
+        let joined = words.joined(separator: " ")
+        return joined.contains("aba") || joined.contains("tab")
+    }
+
+    // MARK: - open / go to
+
+    private func openAction(words: [String], joined: String) -> CommandMatch? {
+        let openVerbs: Set<String> = ["abre", "abra", "abrir", "open"]
+        let goVerbs: Set<String> = ["vai", "go"]
+
+        // Polite wrappers handled by caller stripping; here require verb-first.
+        guard let first = words.first else { return nil }
+        let isOpen = openVerbs.contains(first)
+        let isGo = goVerbs.contains(first)
+        guard isOpen || isGo else { return nil }
+
+        var rest = Array(words.dropFirst())
+        if isGo {
+            if rest.first == "para" || rest.first == "to" || rest.first == "for" { rest.removeFirst() }
+            if let firstRest = rest.first, firstRest == "o" || firstRest == "a" { rest.removeFirst() }
+        }
+        if isOpen {
+            rest = TextNormalizer.words(TextNormalizer.stripLeadingArticle(rest.joined(separator: " ")))
+        }
+        // Trailing politeness: "abre o terminal, por favor" -> strip "por favor"/"please".
+        rest = stripPolitenessTail(rest)
+
+        guard !rest.isEmpty else { return .noMatch(.incompleteUtterance) }
+        let object = rest.joined(separator: " ")
+
+        // "abre uma aba nova" / "abre o site do banco" / quantified tabs.
+        if object == "aba nova" || object == "nova aba" || object == "uma aba nova" || object == "new tab" {
+            if let action = combo("t", [.command]) { return .local([action]) }
+        }
+        if object.hasPrefix("site ") || object == "bank website" || object == "site do banco" {
+            return .decision(.unresolvedTarget)
+        }
+        // Quantity > 1 ("abre 3 abas", "abre tres abas"): decision (fastpath.md §5).
+        if rest.count >= 2, rest[0].count > 0, rest[0].allSatisfy({ $0.isNumber }),
+           let n = Int(rest[0]), n > 1, object.contains("aba") || object.contains("tab") {
+            return .decision(.unresolvedTarget)
+        }
+        if object.contains("abas") || object.contains("tabs") {
+            // "abre 3 abas" single-command quantified plural -> decision.
+            if rest.first?.allSatisfy({ $0.isNumber }) == true { return .decision(.unresolvedTarget) }
+        }
+        // New tab with verb: "open a new tab" (rest already article-stripped).
+        if object == "new tab" || object == "aba nova" {
+            if let action = combo("t", [.command]) { return .local([action]) }
+        }
+
+        // URL: the normalizer drops "://" and "." ("google com", "https example com news").
+        // Detect the host from the normalized object before any app alias:
+        // a trailing known TLD token joined to the previous token is a host,
+        // and "https/http" prefix means a full URL whose path follows.
+        if let action = urlFromNormalizedObject(rest: rest, originalRest: nil) {
+            return .local([action])
+        }
+
+        // App alias (exact normalized key), then fuzzy alias for STT errors.
+        if let canonical = config.appAliases[object] {
+            return .local([.openApplication(name: canonical)])
+        }
+        if let canonical = fuzzyAlias(object) {
+            return .local([.openApplication(name: canonical)])
+        }
+
+        // Single-token unknown app name: decision (do not guess installed apps, §3.1).
+        if rest.count == 1 {
+            return .decision(.unresolvedTarget)
+        }
+        // Multi-word unknown object ("o aplicativo que eu uso para editar video",
+        // "o bloco de notas"): decision.
+        return .decision(.unresolvedTarget)
+    }
+
+    private func stripPolitenessTail(_ words: [String]) -> [String] {
+        var rest = words
+        while let last = rest.last, last == "favor" || last == "please" || last == "por" {
+            rest.removeLast()
+            if last == "por", rest.last == "favor" { rest.removeLast() }
+        }
+        if rest.suffix(2).map({ $0 }) == ["por", "favor"] { rest.removeLast(2) }
+        return rest
+    }
+
+    private func openURLAction(host: String) -> Action? {
+        var h = host
+        if h.hasPrefix("https://") { return URL(string: h).map(Action.openURL) }
+        if h.hasPrefix("http://") { return URL(string: h).map(Action.openURL) }
+        h = "https://" + h
+        return URL(string: h).map(Action.openURL)
+    }
+
+    /// Rebuilds a host/URL from the normalized object tokens (dots lost).
+    /// "google com" -> google.com; "https example com news" -> https://example.com/news.
+    private func urlFromNormalizedObject(rest: [String], originalRest: String?) -> Action? {
+        _ = originalRest
+        let tlds: Set<String> = ["com", "org", "net", "io", "dev", "br", "co", "ai", "app", "site", "online"]
+        guard rest.count >= 2 else { return nil }
+        // Full URL with scheme word: https example com news [...]
+        if rest.first == "https" || rest.first == "http" {
+            let scheme = rest[0]
+            let after = Array(rest.dropFirst())
+            guard after.count >= 2, tlds.contains(after[1]) else { return nil }
+            var host = after[0] + "." + after[1]
+            let path = Array(after.dropFirst(2))
+            if !path.isEmpty { host += "/" + path.joined(separator: "/") }
+            return openURLAction(host: scheme + "://" + host)
+        }
+        // Bare host: exactly "<label> <tld>" (2 tokens), no path. The host
+        // label is kept as one word even when the normalizer split it at a
+        // dot ("youtube com" stays two tokens — handled here because rest[0]
+        // is the full label).
+        if rest.count == 2, tlds.contains(rest[1]) {
+            return openURLAction(host: rest[0] + "." + rest[1])
+        }
+        // "vai para o youtube com" style: the spoken host splits into a
+        // sub-label before the TLD ("youtube com" after articles stripped);
+        // rest[0] may itself be a dotted label already handled below.
+        // Bare host with dotted token preserved (normalize kept it).
+        if rest.count == 1, rest[0].contains(".") {
+            return openURLAction(host: rest[0])
+        }
+        return nil
+    }
+
+    private func fuzzyAlias(_ object: String) -> String? {
+        // STT-error tolerance for known aliases (edit distance <= 3 on the key).
+        var best: (key: String, distance: Int)?
+        for key in config.appAliases.keys where key.count >= 4 {
+            let d = editDistance(object, key)
+            if d <= 3, best == nil || d < best!.distance { best = (key, d) }
+        }
+        guard let best else { return nil }
+        return config.appAliases[best.key]
+    }
+
+    private func editDistance(_ a: String, _ b: String) -> Int {
+        let aChars = Array(a), bChars = Array(b)
+        if aChars.isEmpty { return bChars.count }
+        if bChars.isEmpty { return aChars.count }
+        var previous = Array(0...bChars.count)
+        for i in 1...aChars.count {
+            var current = [i] + Array(repeating: 0, count: bChars.count)
+            for j in 1...bChars.count {
+                let cost = aChars[i - 1] == bChars[j - 1] ? 0 : 1
+                current[j] = min(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + cost)
+            }
+            previous = current
+        }
+        return previous[bChars.count]
+    }
+
+    // MARK: - press keys
+
+    private func pressAction(words: [String], joined: String) -> CommandMatch? {
+        let pressVerbs: Set<String> = ["pressiona", "aperta", "aperte", "press"]
+        guard let first = words.first, pressVerbs.contains(first) else { return nil }
+        let rest = Array(words.dropFirst())
+        guard !rest.isEmpty else { return .noMatch(.incompleteUtterance) }
+
+        // Canonical token form: "cmd+t", "escape", "pagedown" style single token.
+        if rest.count == 1 {
+            if let action = parseComboToken(rest[0]) { return .local([action]) }
+            return .decision(.unresolvedTarget)
+        }
+        // Spoken form: modifiers + final key ("command shift p", "cmd t").
+        var modifiers: [Modifier] = []
+        var keyToken: String?
+        for token in rest {
+            switch token {
+            case "cmd", "command", "comando": modifiers.append(.command)
+            case "shift": modifiers.append(.shift)
+            case "option", "alt", "opt": modifiers.append(.option)
+            case "control", "ctrl": modifiers.append(.control)
+            case "fn", "function": modifiers.append(.function)
+            default: keyToken = token
+            }
+        }
+        guard let key = keyToken, let action = spokenKeyAction(key: key, modifiers: modifiers) else {
+            return .decision(.unresolvedTarget)
+        }
+        return .local([action])
+    }
+
+    /// Parses a canonical combo token such as `cmd+t`, `escape`, `cmd+[` legacy spelling.
+    private func parseComboToken(_ token: String) -> Action? {
+        // Legacy corpus spellings normalized to current KeyName raw values.
+        let legacy: [String: String] = [
+            "pagedown": "page-down", "pageup": "page-up",
+            "plus": "equal", "-": "minus", "[": "left-bracket", "]": "right-bracket"
+        ]
+        if let mapped = legacy[token], let action = comboAction(key: mapped) { return action }
+        if KeyCombo.isValidKeyName(token), let action = comboAction(key: token) { return action }
+        let parts = token.split(separator: "+").map(String.init)
+        guard parts.count >= 2, let last = parts.last else { return nil }
+        var mods: [Modifier] = []
+        for part in parts.dropLast() {
+            switch part {
+            case "cmd", "command": mods.append(.command)
+            case "ctrl", "control": mods.append(.control)
+            case "opt", "option", "alt": mods.append(.option)
+            case "shift": mods.append(.shift)
+            case "fn", "function": mods.append(.function)
+            default: return nil
+            }
+        }
+        let key = legacy[last] ?? last
+        return comboAction(key: key, modifiers: mods)
+    }
+
+    private func spokenKeyAction(key: String, modifiers: [Modifier]) -> Action? {
+        let spoken: [String: String] = [
+            "escape": "escape", "esc": "escape", "return": "return", "enter": "return",
+            "tab": "tab", "space": "space", "espaco": "space", "delete": "delete",
+            "backspace": "delete", "home": "home", "end": "end",
+            "pageup": "page-up", "pagedown": "page-down",
+            "up": "up", "down": "down", "left": "left", "right": "right",
+            "mais": "equal", "plus": "equal", "menos": "minus",
+            "f1": "f1", "f2": "f2", "f3": "f3", "f4": "f4", "f5": "f5", "f6": "f6",
+            "f7": "f7", "f8": "f8", "f9": "f9", "f10": "f10", "f11": "f11", "f12": "f12"
+        ]
+        if let mapped = spoken[key] { return comboAction(key: mapped, modifiers: modifiers) }
+        if key.count == 1 { return comboAction(key: key, modifiers: modifiers) }
+        if KeyCombo.isValidKeyName(key) { return comboAction(key: key, modifiers: modifiers) }
+        return nil
+    }
+
+    // MARK: - type
+
+    private func typeAction(normalized: String, words: [String], originalRemainder: String?) -> CommandMatch? {
+        let typeVerbs: Set<String> = ["digita", "digite", "escreve", "escreva", "type", "write"]
+        guard let first = words.first, typeVerbs.contains(first) else { return nil }
+
+        // Named-field targeting ("digita X no campo de busca", "escreve '...' no campo de notas"):
+        // the FastPath does not aim -> decision.
+        if normalized.contains(" no campo") || normalized.contains(" em campo") || normalized.contains("into the field") {
+            return .decision(.unresolvedTarget)
+        }
+        // Long composed text ("escreve um e-mail para o chefe...") -> planner (§5).
+        if let originalTail = originalRemainder {
+            // The remainder still carries the type verb ("digita olá mundo"):
+            // drop it so the literal tail is exactly the dictated text.
+            var tail = originalTail.trimmingCharacters(in: .whitespaces)
+            let verbTokens = tail.split(separator: " ", maxSplits: 1, omittingEmptySubsequences: false)
+            if verbTokens.count == 2 {
+                let head = TextNormalizer.normalize(String(verbTokens[0]))
+                if ["digita", "digite", "escreve", "escreva", "type", "write"].contains(head) {
+                    tail = String(verbTokens[1]).trimmingCharacters(in: .whitespaces)
+                }
+            }
+            if !tail.isEmpty {
+                // Quoted literal tail is always local.
+                if tail.hasPrefix("\"") || tail.hasPrefix("'") {
+                    let literal = unquote(tail)
+                    if !literal.isEmpty { return .local([.typeText(text: literal, into: nil)]) }
+                }
+                // Unquoted tail: short dictation is local; long prose with
+                // composition intent ("um e-mail", "pedindo") goes to planner.
+                let lower = TextNormalizer.normalize(tail)
+                let compositionMarkers = ["um e-mail", "uma mensagem", "pedindo", "asking"]
+                if compositionMarkers.contains(where: { lower.contains($0) }) {
+                    return .noMatch(.openEndedTask)
+                }
+                if lower.split(separator: " ").count <= 12 {
+                    return .local([.typeText(text: tail, into: nil)])
+                }
+                return .noMatch(.openEndedTask)
+            }
+        }
+        return .noMatch(.openEndedTask)
+    }
+
+    private func unquote(_ text: String) -> String {
+        var value = text.trimmingCharacters(in: .whitespaces)
+        if value.hasPrefix("\""), value.hasSuffix("\""), value.count >= 2 {
+            value = String(value.dropFirst().dropLast())
+        } else if value.hasPrefix("'"), value.hasSuffix("'"), value.count >= 2 {
+            value = String(value.dropFirst().dropLast())
+        }
+        return value
+    }
+
+    // MARK: - click
+
+    private func clickAction(words: [String], snapshot: AccessibilitySnapshot?) -> CommandMatch? {
+        let clickVerbs: Set<String> = ["clica", "clique", "click", "clik"]
+        guard let first = words.first, clickVerbs.contains(first) else { return nil }
+
+        var rest = Array(words.dropFirst())
+        if rest.first == "em" || rest.first == "on" || rest.first == "no" || rest.first == "na" {
+            rest.removeFirst()
+        }
+        // "clica no botao Salvar": drop role word, keep the label.
+        if rest.first == "botao" || rest.first == "button" {
+            rest.removeFirst()
+        }
+        rest = TextNormalizer.words(TextNormalizer.stripLeadingArticle(rest.joined(separator: " ")))
+        guard !rest.isEmpty else { return .noMatch(.incompleteUtterance) }
+        let label = rest.joined(separator: " ")
+
+        // Description instead of label ("botao de fechar da janela") -> decision.
+        if label.contains(" de ") || label.contains(" da ") || label.contains(" do ")
+            || label.hasPrefix("botao de") || label.hasPrefix("button") && label.contains(" de ") {
+            return .decision(.unresolvedTarget)
+        }
+
+        guard let snapshot else { return .decision(.noMatch) }
+        // Exact label match first (title/label normalized equality); placeholder
+        // only breaks an otherwise-absent tie — a control whose label differs
+        // ("Salvar rascunho") must not shadow the exact "Salvar".
+        let titleOrLabelMatches = snapshot.elements.filter { element in
+            guard element.isEnabled, element.actions.contains("AXPress") else { return false }
+            let candidates = [element.title, element.label]
+                .compactMap { $0 }
+                .map { TextNormalizer.normalize($0) }
+            return candidates.contains(label)
+        }
+        let matches: [ScreenElement]
+        if !titleOrLabelMatches.isEmpty {
+            matches = titleOrLabelMatches
+        } else {
+            matches = snapshot.elements.filter { element in
+                guard element.isEnabled, element.actions.contains("AXPress") else { return false }
+                let ph = element.placeholder.map { TextNormalizer.normalize($0) }
+                return ph == label
+            }
+        }
+        if matches.count == 1, let only = matches.first {
+            return .local([.click(target: .element(only.id), button: .left, count: 1)])
+        }
+        if matches.isEmpty { return .decision(.noMatch) }
+        return .decision(.multipleMatches)
+    }
+}

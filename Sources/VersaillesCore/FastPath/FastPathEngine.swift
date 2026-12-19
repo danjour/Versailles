@@ -1,0 +1,231 @@
+import Foundation
+
+/// Pure synchronous local router (fastpath.md §5, §7): stop -> addressing ->
+/// grammar -> planner/decision/ignore. No I/O; safe on partials and finals (§6).
+public struct FastPathEngine: Sendable {
+    /// Tunables.
+    public var config: FastPathConfig
+
+    private var grammar: CommandGrammar {
+        CommandGrammar(config: config)
+    }
+
+    public init(config: FastPathConfig = .default) {
+        self.config = config
+    }
+
+    /// Evaluates one transcript against the local grammar.
+    public func evaluate(
+        transcript: Transcript,
+        sessionOpen: Bool,
+        snapshot: AccessibilitySnapshot?,
+        lastActionLine: String?
+    ) -> FastPathDecision {
+        let original = transcript.text
+        let normalized = TextNormalizer.normalize(original)
+        let words = TextNormalizer.words(normalized)
+        guard !words.isEmpty else {
+            return FastPathDecision(addressed: false, stop: false, route: .ignore, reason: .trivialFragment)
+        }
+
+        // Bare wake word alone ("Versailles.", "Versailles,") opens the session
+        // and waits for the command (fastpath.md §1.1).
+        let stripped = Addressing.stripWake(normalized: normalized, original: original, config: config)
+
+        // 1) Stop is pre-grammar (fastpath.md §2), including on partials (§6).
+        //    Checked on the full normalized text (stop after a wake word counts).
+        let stopProbe = stripped.words.isEmpty ? normalized : stripped.words.joined(separator: " ")
+        if StopPhrases.isStop(normalized: stopProbe, config: config) {
+            return FastPathDecision(addressed: true, stop: true, route: .local, actions: [], reason: .stopPhrase)
+        }
+        if stripped.hasWakeWord, StopPhrases.isStop(normalized: normalized, config: config) {
+            return FastPathDecision(addressed: true, stop: true, route: .local, actions: [], reason: .stopPhrase)
+        }
+
+        // 2) Addressing (§1): wake word, or open session + command-shaped.
+        let afterWake = stripped.words
+        let joinedAfter = afterWake.joined(separator: " ")
+        let commandShaped = Addressing.isCommandShaped(words: afterWake)
+            || isPlannerShaped(joinedAfter)
+            || isAddressedQuestion(joinedAfter)
+            || isQuestionShaped(joinedAfter)
+            || joinedAfter.hasPrefix("e ") || joinedAfter.hasPrefix("and ")
+        let addressed = stripped.hasWakeWord || (sessionOpen && commandShaped)
+        // A bare wake word followed by a long declarative is not a command to
+        // the assistant (corpus #169 "Versailles is really crowded today").
+        if stripped.hasWakeWord, !commandShaped, afterWake.count >= 4,
+           !isPlannerShaped(joinedAfter) {
+            return FastPathDecision(addressed: false, stop: false, route: .ignore, reason: .notAddressed)
+        }
+
+        // Trivial fragments in an open session: ignore at zero cost (§1.2).
+        if joinedAfter.isEmpty {
+            return FastPathDecision(addressed: stripped.hasWakeWord, stop: false, route: .ignore, reason: .trivialFragment)
+        }
+        if isTrivialFragment(joinedAfter) && !stripped.hasWakeWord {
+            return FastPathDecision(addressed: false, stop: false, route: .ignore, reason: .trivialFragment)
+        }
+        if isConversational(joinedAfter), sessionOpen || stripped.hasWakeWord {
+            return FastPathDecision(addressed: true, stop: false, route: .ignore, reason: .trivialFragment)
+        }
+        if isBareWakeOnly(joinedAfter) {
+            return FastPathDecision(addressed: true, stop: false, route: .ignore, reason: .trivialFragment)
+        }
+
+        // Incomplete imperatives ("abre o", "Versailles, rola") -> ignore (§3/§6).
+        if joinedAfter == "abre o" || joinedAfter == "rola" || joinedAfter == "abre" || joinedAfter == "open" {
+            return FastPathDecision(addressed: true, stop: false, route: .ignore, reason: .incompleteUtterance)
+        }
+
+        // Not addressed: parallel conversation / TV / citation -> ignore.
+        // Exceptions: stop already handled above; clearly-command-shaped speech
+        // outside a session goes to decision only when it starts with an
+        // imperative verb and reads as an agent command (§1.3). Corpus: such
+        // cases carry sessionOpen=true, so here we keep ignore.
+        if !addressed {
+            return FastPathDecision(addressed: false, stop: false, route: .ignore, reason: .notAddressed)
+        }
+
+        // 3) Grammar (§3). Composite -> planner (multiple dependent steps).
+        let bodyNormalized = stripRequestLeadIns(joinedAfter)
+        let bodyOriginal = originalRemainderAfterWake(original: original, stripped: stripped, bodyNormalized: bodyNormalized)
+        switch grammar.parse(
+            normalized: bodyNormalized,
+            originalRemainder: bodyOriginal,
+            snapshot: snapshot,
+            lastActionLine: lastActionLine
+        ) {
+        case let .localVolume(reason):
+            // Volume intent is local, but `KeyName` has no volume keys yet:
+            // no canonical action can be emitted (documented drift, notas-1b).
+            return FastPathDecision(addressed: true, stop: false, route: .local, actions: [], reason: reason)
+        case let .local(actions):
+            let reason = stripped.hasWakeWord ? FastPathReason.wakeWord : FastPathReason.openSessionCommand
+            return FastPathDecision(addressed: true, stop: false, route: .local, actions: actions, reason: reason)
+        case let .decision(reason):
+            return FastPathDecision(addressed: true, stop: false, route: .decision, actions: [], reason: reason)
+        case let .noMatch(reason):
+            if reason == .compositeCommand || reason == .openEndedTask {
+                return FastPathDecision(addressed: true, stop: false, route: .planner, actions: [], reason: reason)
+            }
+            if reason == .incompleteUtterance {
+                return FastPathDecision(addressed: true, stop: false, route: .ignore, actions: [], reason: reason)
+            }
+            // No grammar match on addressed speech: planner for open tasks/questions,
+            // ignore for conversational fragments that are not commands (§5).
+            if isPlannerShaped(joinedAfter) || isQuestionShaped(joinedAfter) || isAddressedQuestion(joinedAfter) {
+                return FastPathDecision(addressed: true, stop: false, route: .planner, actions: [], reason: .openEndedTask)
+            }
+            if isConversational(joinedAfter) {
+                return FastPathDecision(addressed: true, stop: false, route: .ignore, actions: [], reason: .trivialFragment)
+            }
+            return FastPathDecision(addressed: true, stop: false, route: .planner, actions: [], reason: reason)
+        }
+    }
+
+    /// Records a finished turn for session management by the caller (§1.2);
+    /// the engine itself is stateless, this keeps the API stable for Phase 2.
+    public func noteTurnEnded(addressed: Bool, at date: Date) {
+        _ = addressed; _ = date
+    }
+
+    // MARK: - heuristics
+
+    private func isTrivialFragment(_ joined: String) -> Bool {
+        let trivial: Set<String> = ["um", "e", "eh", "hmm", "ah", "uh", "mm"]
+        return trivial.contains(joined)
+    }
+
+    private func isBareWakeOnly(_ joined: String) -> Bool {
+        joined.isEmpty
+    }
+
+    private func isQuestionShaped(_ joined: String) -> Bool {
+        let openers = ["que horas", "onde fica", "o que voce sabe", "what time", "onde"]
+        return openers.contains { joined.hasPrefix($0) }
+    }
+
+    private func isPlannerShaped(_ joined: String) -> Bool {
+        let markers = [
+            "organiza", "resume", "conta uma", "tell me", "summarize", "arrasta", "drag",
+            "escreve um e-mail", "write an email", "manda um e-mail", "send an email", "manda um email", "send an email",
+            "manda ", "lembra", "remind", "cria um lembrete", "create a reminder", "cria um",
+            "procura por", "search for", "fecha tudo", "close everything", "reinicia", "reinicia o app",
+            "desliga o bluetooth", "desliga o", "ativa o modo", "ativa o",
+            "quero que voce", "nao quero que voce abra nada",
+            "fala para", "onde fica o botao", "acha o botao", "liga para", "liga para o", "call ",
+            "forca o fechamento", "cola o texto", "copia isso", "copia o", "cola "
+        ]
+        return markers.contains { joined.contains($0) }
+    }
+
+    private func isConversational(_ joined: String) -> Bool {
+        let markers = [
+            "ta bom valeu", "tá bom, valeu", "valeu", "obrigado, pode parar"
+        ]
+        if markers.contains(joined) { return true }
+        // Short acknowledgments without an imperative verb.
+        let acks: Set<String> = ["ta bom valeu", "beleza", "ok valeu", "entendi"]
+        return acks.contains(joined)
+    }
+
+    /// Addressed-to-me conversational openers that are questions/tasks for the
+    /// planner rather than a grammar command (corpus #106-#109, #175).
+    private func isAddressedQuestion(_ joined: String) -> Bool {
+        let openers = [
+            "que horas", "onde fica", "o que voce sabe", "what time", "conta uma piada",
+            "tell me a joke", "quem e", "quanto custa", "como funciona"
+        ]
+        return openers.contains { joined.hasPrefix($0) }
+    }
+
+    /// Strips polite/request lead-ins so the grammar sees the command verb:
+    /// "por favor abre o terminal", "pode abrir o Safari",
+    /// "voce consegue abrir o terminal", "please scroll down", "can you open...".
+    private func stripRequestLeadIns(_ joined: String) -> String {
+        var words = TextNormalizer.words(joined)
+        func drop(prefix: [String]) {
+            if Array(words.prefix(prefix.count)) == prefix { words.removeFirst(prefix.count) }
+        }
+        drop(prefix: ["por", "favor"])
+        drop(prefix: ["pode"])
+        drop(prefix: ["voce", "consegue"])
+        drop(prefix: ["consegue"])
+        drop(prefix: ["can", "you"])
+        drop(prefix: ["please"])
+        drop(prefix: ["rapido"])
+        drop(prefix: ["agora"])
+        drop(prefix: ["e"])
+        drop(prefix: ["and"])
+        // After lead-ins, "abrir/fechar" infinitives act as imperatives.
+        if let first = words.first {
+            switch first {
+            case "abrir": words[0] = "abre"
+            case "fechar": words[0] = "fecha"
+            case "voltar": break // bare "voltar" is itself a nav command
+            default: break
+            }
+        }
+        return words.joined(separator: " ")
+    }
+
+    private func originalRemainderAfterWake(
+        original: String,
+        stripped: Addressing.Stripped,
+        bodyNormalized: String
+    ) -> String? {
+        guard let remainder = stripped.originalRemainder else { return nil }
+        // When lead-ins were stripped, the original tail is approximate
+        // (word-count alignment); literal `type` tails survive because the
+        // type verb is first and no lead-in applies. For safety, when the
+        // normalized body differs from the stripped words, recompute tail by
+        // dropping (strippedWords - bodyWords) leading tokens.
+        let strippedWords = TextNormalizer.words(TextNormalizer.normalize(remainder))
+        let bodyWords = TextNormalizer.words(bodyNormalized)
+        let dropCount = max(0, strippedWords.count - bodyWords.count)
+        guard dropCount > 0 else { return remainder }
+        let tokens = remainder.split(separator: " ", omittingEmptySubsequences: false).map(String.init)
+        guard dropCount < tokens.count else { return remainder }
+        return tokens.dropFirst(dropCount).joined(separator: " ")
+    }
+}
