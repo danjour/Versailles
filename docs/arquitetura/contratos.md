@@ -1,0 +1,336 @@
+# Contratos da Fase 1: tipos compartilhados e protocolos
+
+Versão 1, de 19/12/2026. Autor: o orquestrador. Este documento é a especificação. Quem implementa é o Le Vau.
+
+Os contratos são o que permite à Fase 1 andar em paralelo: cada módulo implementa um protocolo daqui, no seu próprio diretório, sem tocar nos arquivos dos outros. Mudar um contrato depois da Fase 1a exige o aval do orquestrador.
+
+## 1. Princípios
+
+- **Swift 6**, no modo de linguagem 6, com concorrência estrita.
+- **Tipos públicos:**
+  - Todos são `Sendable`.
+  - Valores são `struct` ou `enum` com `Hashable`, e também `Codable` quando forem persistidos, trafegarem pelo MCP ou servirem de fixture.
+- **Operações:**
+  - Assíncronas: `async throws`.
+  - Contínuas: `AsyncStream` ou `AsyncThrowingStream`.
+  - Nada de callback, de `@MainActor` ou de singleton nos alvos portáteis.
+- **Alvos portáteis** (`VersaillesCore`, `VersaillesProviders`, `VersaillesPlatform`, `VersaillesTestSupport` e `versailles-mcp`):
+  - Importam só `Foundation`, mais `FoundationNetworking` com `#if canImport`.
+  - Proibido: AppKit, CoreGraphics, ScreenCaptureKit, AVFoundation, Speech, Security, ApplicationServices, Cocoa, os e Combine.
+  - O `scripts/check-portable.sh` falha o CI se aparecer um desses imports.
+- **Zero dependências externas na Fase 1.** Toda dependência nova precisa do aval do orquestrador.
+- **Idioma:** código, identificadores e comentários em inglês; os documentos em `docs/` ficam em português.
+- **Testes:** com o swift-testing (`import Testing`).
+- **Segredos:**
+  - Nunca são `String` solta, e sim o tipo `Secret`, cuja `description` é `<redacted>`.
+  - Nenhum log imprime segredo nem corpo HTTP inteiro: o corpo é truncado em 300 caracteres e redigido.
+- **Coordenadas:**
+  - Em pontos globais de tela, com a origem no canto superior esquerdo da tela principal (a mesma convenção do AX e do CGEvent no macOS).
+  - Quem converte coordenadas de imagem (pixels, ou 0–1 normalizado) para pontos é dono dessa conversão e precisa documentá-la.
+
+## 2. Mapa de diretórios e donos
+
+| Diretório | Dono | Fase |
+|---|---|---|
+| `Sources/VersaillesCore/Model/` | Le Vau | 1a |
+| `Sources/VersaillesCore/Events/` | Le Vau | 1a |
+| `Sources/VersaillesCore/Logging/` | Le Vau | 1a |
+| `Sources/VersaillesCore/Safety/` | Vauban | 1b |
+| `Sources/VersaillesCore/Execution/` (ActionExecutor) e `Sources/VersaillesCore/Journal/` (ActionJournal, undo) | Bontemps | 1b |
+| `Sources/VersaillesCore/FastPath/` (camada local sem modelo) | Colbert | 1b |
+| `Sources/VersaillesCore/Loop/` (o ciclo em tempo real) | a definir | 2 |
+| `Sources/VersaillesProviders/Contracts/` | Le Vau | 1a |
+| `Sources/VersaillesProviders/Decision/` | Colbert | 1b |
+| `Sources/VersaillesProviders/Generators/` | Racine | 1b |
+| `Sources/VersaillesProviders/Speech/` (STT e TTS em nuvem) | Lully | 1b |
+| `Sources/VersaillesPlatform/` (protocolos e `EnvironmentSecretStore`) | Le Vau | 1a |
+| `Sources/VersaillesTestSupport/` (fakes de todos os protocolos) | Le Vau | 1a; cada dono acrescenta o próprio fake em `Fakes/<Area>/` |
+| `Sources/VersaillesMac/Screen/` e `Sources/VersaillesMac/Accessibility/` | Le Nôtre | 1b |
+| `Sources/VersaillesMac/Input/` e `Sources/VersaillesMac/Apps/` | Bontemps | 1b |
+| `Sources/VersaillesMac/Audio/` e `Sources/VersaillesMac/Speech/` | Lully | 1b |
+| `Sources/VersaillesMac/System/` (Keychain, permissões, perfil de hardware) | Vauban | 1b |
+| `Sources/VersaillesMac/Overlay/` e `Sources/VersaillesApp/` | Le Brun (depois da escolha do visual) | 1b |
+| `Tests/<Alvo>Tests/<Area>/` | o dono da área correspondente | — |
+| `Package.swift`, `.github/`, `scripts/` | Mansart (o Le Vau propõe na Fase 1a) | — |
+
+## 3. VersaillesCore, tipos do modelo (`Model/`)
+
+Geometria, sem CGRect:
+- `Point`: `x` e `y`, ambos `Double`.
+- `Size`: `width` e `height`.
+- `Rect`: `origin` e `size`, mais as derivadas `center`, `minX`, `maxX`, `minY`, `maxY`, `contains(_:)` e `intersection(_:)`.
+
+Telas e apps:
+- `DisplayID(rawValue: UInt32)`.
+- `DisplayInfo`: `id`, `frame: Rect`, `scale: Double`, `isMain`.
+- `AppRef`: `bundleID: String?`, `name: String`, `pid: Int32`.
+
+Elementos de interface:
+- `ElementID(rawValue: String)`: estável dentro de um `AccessibilitySnapshot`. O leitor mantém o mapa do ID para o handle vivo.
+- `ElementRole`, um enum normalizado com `rawRole` preservado à parte: `button`, `link`, `textField`, `textArea`, `checkbox`, `radio`, `menuItem`, `menu`, `menuBar`, `tab`, `list`, `row`, `cell`, `image`, `staticText`, `window`, `group`, `toolbar`, `scrollArea`, `popUpButton`, `comboBox`, `slider`, `other`.
+- `ScreenElement`:
+  - `id`, `role`, `rawRole`, `subrole?`;
+  - `title?`, `label?` (descrição de acessibilidade), `value?`, `placeholder?`, `help?`;
+  - `frame: Rect?`, `isEnabled`, `isFocused`, `isSelected`;
+  - `actions: [String]` (ex.: `AXPress`);
+  - `parent: ElementID?`, `depth: Int`, `app: AppRef?`.
+- `AccessibilitySnapshot`: `app: AppRef`, `windowTitle: String?`, `elements: [ScreenElement]`, `capturedAt: Date`, `truncated: Bool`, `focusedElement: ElementID?`.
+
+Mídia:
+- `ImagePayload`: `data: Data`, `mimeType: String`, `pixelWidth: Int`, `pixelHeight: Int`.
+- `AudioFormat`: `sampleRate: Double`, `channelCount: Int`, `encoding: .pcmFloat32 | .pcmInt16`.
+- `AudioChunk`: `format`, `data: Data`, `hostTimeNanos: UInt64`.
+- `AudioPayload`: `data: Data` e `mimeType: String`, para áudio inteiro (wav, mp3) como evidência.
+- `ScreenFrame`:
+  - `id: UInt64`, `display: DisplayID`, `capturedAt: Date`;
+  - `frameInPoints: Rect`, `scale: Double`, `image: ImagePayload`;
+  - `changeRatio: Double?` (0–1 em relação ao quadro anterior, quando o produtor calcula).
+
+Entrada e ações:
+- `MouseButton`: `left`, `right`, `middle`.
+- `Modifier`: `command`, `option`, `control`, `shift`, `function`.
+- `KeyCombo`: `key: String` (nome canônico: `"return"`, `"escape"`, `"tab"`, `"space"`, `"a"`, `"f5"`, `"left"` etc., documentado num enum de nomes válidos) e `modifiers: Set<Modifier>`.
+- `ActionTarget`: `.element(ElementID)`, `.point(Point)` ou `.focused`.
+- `Action`, um enum `Codable`. Cada caso tem uma linha canônica de texto, para o planejador e o diário (ver 3.1):
+  - `click(target, button, count)`
+  - `moveMouse(to)`
+  - `drag(from, to)`
+  - `scroll(target, dx, dy)`, em pontos
+  - `typeText(text, into: ActionTarget?)`
+  - `press(KeyCombo)`
+  - `openApplication(name)`, que aceita nome ou bundle ID
+  - `openURL(URL)`
+  - `activate(AppRef)`
+  - `performElementAction(ElementID, name)`
+  - `setValue(ElementID, value)`
+  - `wait(milliseconds)`
+- `RiskLevel`, `Comparable`: `none < low < medium < high < blocked`.
+- `ActionStep`: `id: UUID`, `action`, `rationale: String?`, `risk: RiskLevel?`, `origin: .user | .planner | .fastPath | .untrusted`.
+- `ActionOutcome`: `.success`, `.failed(reason)`, `.skipped(reason)` ou `.cancelled`.
+
+Conversa e estado:
+- `Transcript`: `id: UUID` (do enunciado), `text`, `isFinal`, `locale: String`, `confidence: Double?`, `startedAt: Date`, `updatedAt: Date`, `providerID: String`.
+- `AgentState`: `idle`, `listening`, `thinking`, `acting`, `awaitingConfirmation`, `interrupted`, `error`. São os mesmos estados da pílula da interface.
+- `InterruptSource`: `voice`, `text`, `escapeKey`, `userMouse`, `userKeyboard`, `ui`, `safety`.
+- `ConfirmationRequest`: `id`, `summary: String`, `risk`, `step: ActionStep`, `expiresAt: Date`.
+- `Permission`: `screenRecording`, `accessibility`, `microphone`, `speechRecognition`, `inputMonitoring`.
+- `PermissionStatus`: `granted`, `denied`, `notDetermined`, `restricted`.
+
+Segredos:
+- `Secret`: `init(_ value: String)` e `reveal() -> String`. A `description` e o `debugDescription` são `<redacted>`. Não é `Codable`.
+- `SecretRef(name: String)`, por exemplo `"provider.jev.apiKey"`.
+
+Erro:
+- `VersaillesError: Error, Sendable`, com os casos:
+  - `permissionDenied(Permission)`
+  - `missingCapability(String)`
+  - `providerUnavailable(String)`
+  - `network(String)`
+  - `http(status: Int, bodyPreview: String)`, com o preview já redigido
+  - `decoding(String)`
+  - `timeout`
+  - `cancelled`
+  - `unsupported(String)`
+  - `invalidInput(String)`
+  - `elementNotFound(ElementID)`
+
+### 3.1 Linha canônica de ação
+
+Formato texto, uma ação por linha, à moda do Freefall:
+- `click @e12`
+- `click 640,380 right x2`
+- `type "voos para Lisboa" @e7`
+- `press cmd+t`
+- `scroll @e3 0,-400`
+- `open "Safari"`
+- `open-url https://…`
+- `wait 300`
+
+`Action` precisa ter `init?(line:)` e `var line: String`, com ida e volta testada. É o idioma em que o planejador escreve e em que o diário registra.
+
+## 4. VersaillesCore, eventos e log (`Events/` e `Logging/`)
+
+- `AgentEvent`:
+  - `stateChanged(AgentState)`
+  - `transcript(Transcript)`
+  - `stepProposed(ActionStep)`
+  - `stepFinished(ActionStep, ActionOutcome)`
+  - `confirmationRequested(ConfirmationRequest)`
+  - `interrupted(InterruptSource)`
+  - `assistantSpeech(String)`
+  - `failure(VersaillesError)`
+- `EventBus`: um actor com `publish(_:)` e `subscribe() -> AsyncStream<AgentEvent>`. Vários assinantes; nenhum assinante lento bloqueia os outros (buffer com descarte das mais antigas).
+- Log:
+  - `LogLevel`: `debug`, `info`, `notice`, `warning`, `error`.
+  - `protocol LogSink: Sendable { func log(_ level: LogLevel, category: String, _ message: String) }`.
+  - Um `StderrLogSink` portátil.
+  - O utilitário `Redactor.httpBodyPreview(_:limit:)`, que corta em 300 caracteres e mascara `Bearer …`, `key=…` e o padrão de chaves conhecidas.
+
+## 5. VersaillesProviders, contratos (`Contracts/`)
+
+Identificação:
+- `ProviderID(rawValue: String)`, por exemplo `"jev"`, `"gemini-decision"`, `"openai-decisions"`, `"openrouter-decisions"`.
+- `ProviderKind`: `decision`, `generator`, `speechToText`, `textToSpeech`.
+- `Capability`, um enum `String`:
+  - decisão: `decisionNoul`, `decisionChoice`, `decisionScore`, `decisionBox`;
+  - entrada: `textInput`, `imageInput`, `audioInput`, `videoInput`, `pdfInput`;
+  - geração: `textGeneration`, `streamingOutput`;
+  - voz: `speechToText`, `streamingSpeechToText`, `textToSpeech`, `realtimeVoice`.
+- `protocol Provider: Sendable`, com `id: ProviderID`, `kind: ProviderKind`, `displayName: String` e `capabilities: Set<Capability>`.
+
+Decisão:
+- `DecisionEvidence`: `.text(String)`, `.json(String)`, `.image(ImagePayload)`, `.audio(AudioPayload)`, `.video(data: Data, mimeType: String)`.
+- `NamedEvidence`: `key: String` e `value: DecisionEvidence`. A ordem importa.
+- `DecisionQuestion`: `instructions: String`, `criteria: String?` e `kind`, que pode ser:
+  - `.noul`;
+  - `.choice(options: [ChoiceOption], allowNone: Bool)`, onde `ChoiceOption` tem `key` e `label`, nessa ordem;
+  - `.score`;
+  - `.box(imageEvidenceKey: String)`.
+- `DecisionRequest`: `evidence: [NamedEvidence]`, `questions: [String: DecisionQuestion]`, `modelOverride: String?`, `timeout: Duration?`.
+- `DecisionAnswer`:
+  - `.noul(Double)` com P(sim) entre 0 e 1;
+  - `.choice(key: String?, scores: [String: Double])`, onde nil significa "nenhuma";
+  - `.score(Double)`;
+  - `.box(Rect, confidence: Double?)`, com o retângulo em coordenadas normalizadas 0–1 da imagem.
+- `DecisionUsage`: `model: String`, `inputTokens: Int?`, `latency: Duration`, `estimatedCostUSD: Double?`.
+- `DecisionResponse`: `answers: [String: DecisionAnswer]` e `usage: DecisionUsage`.
+- `DecisionLimits`: `maxQuestions: Int`, `contextTokens: Int`.
+- O protocolo `DecisionProvider: Provider` tem:
+  - `var limits: DecisionLimits`;
+  - `func decide(_ request: DecisionRequest) async throws -> DecisionResponse`;
+  - `func warmUp() async`, que abre e mantém a conexão HTTP/2 quente.
+- Regra de desenho, medida pelo Colbert:
+  - Uma chamada por turno, com as perguntas agrupadas.
+  - O `state` define a semântica de todas as perguntas do grupo, então perguntas sobre assuntos diferentes vão em requisições separadas.
+
+Geração de texto (o planejador escreve linhas canônicas e não usa tool calling na v1):
+- `ContentPart`: `.text(String)` ou `.image(ImagePayload)`.
+- `ChatMessage`: `role: .system | .user | .assistant` e `content: [ContentPart]`.
+- `GenerationRequest`: `messages`, `modelOverride: String?`, `maxOutputTokens: Int?`, `temperature: Double?`, `reasoningEffort: String?`, `stopSequences: [String]`.
+- `GenerationEvent`:
+  - `.textDelta(String)`;
+  - `.finished(GenerationUsage)`, onde `GenerationUsage` tem `model`, `inputTokens?`, `outputTokens?`, `timeToFirstToken: Duration?` e `total: Duration`.
+- O protocolo `GeneratorProvider: Provider` tem `func generate(_ request: GenerationRequest) -> AsyncThrowingStream<GenerationEvent, Error>`. Cancelar a task que consome o stream cancela a requisição HTTP.
+
+Voz:
+- O protocolo `SpeechToTextSession: Sendable` tem:
+  - `var transcripts: AsyncThrowingStream<Transcript, Error> { get }`, com parciais (`isFinal == false`) e finais;
+  - `func append(_ chunk: AudioChunk) async throws`;
+  - `func finishInput() async throws`;
+  - `func cancel() async`.
+- O protocolo `SpeechToTextProvider: Provider` tem:
+  - `func supportedLocales() async -> [String]`;
+  - `func makeSession(locale: String, format: AudioFormat) async throws -> any SpeechToTextSession`.
+- O protocolo `TextToSpeechProvider: Provider` tem `func synthesize(_ text: String, voice: String?, locale: String) -> AsyncThrowingStream<AudioChunk, Error>`.
+
+Configuração e registro:
+- `ProviderConfig`, `Codable`, com:
+  - `id: ProviderID`, `kind`, `vendor: String`;
+  - `baseURL: URL?`, `model: String`;
+  - `secret: SecretRef?`;
+  - `priority: Int`, `enabled: Bool`, `options: [String: String]`.
+- `ProviderRegistry` (actor):
+  - `register(_ provider: any Provider, priority: Int)`;
+  - `func decisionProvider(requiring: Set<Capability>) -> (any DecisionProvider)?`;
+  - e o equivalente para `generator`, `speechToText` e `textToSpeech`;
+  - `func all() -> [ProviderDescriptor]`.
+- Política de roteamento do registro:
+  - Escolhe o provedor habilitado de maior prioridade que tenha todas as capacidades pedidas.
+  - Se nenhum tiver, devolve nil. Quem chama degrada com elegância: a decisão acelera, nunca bloqueia.
+- `HTTPTransport`, para testar sem rede:
+  - O protocolo `protocol HTTPTransport: Sendable { func send(_ request: HTTPRequest) async throws -> HTTPResponse }` e os tipos `HTTPRequest` e `HTTPResponse` portáteis.
+  - `URLSessionTransport`, com uma única `URLSession` reaproveitada e HTTP/2.
+  - Um método de streaming, `func stream(_:) -> AsyncThrowingStream<Data, Error>`, para SSE.
+
+## 6. VersaillesPlatform, protocolos
+
+- `PermissionsProvider`:
+  - `status(_ p: Permission) async -> PermissionStatus`;
+  - `request(_:) async -> PermissionStatus`;
+  - `openSystemSettings(for:) async`.
+- `ScreenSource`:
+  - `displays() async throws -> [DisplayInfo]`;
+  - `capture(_ config: CaptureConfiguration) async throws -> ScreenFrame`;
+  - `frames(_ config: CaptureConfiguration) -> AsyncThrowingStream<ScreenFrame, Error>`, com o portão de mudança: só emite quando `changeRatio` passa do limiar;
+  - `setActivity(_ level: CaptureActivity) async`, com `.idle` (zero trabalho ou fps mínimo) e `.active` (fps alto, por exemplo 12).
+  - `CaptureConfiguration`: `display: DisplayID?`, `maxDimension: Int`, `format: .jpeg(quality) | .png`, `idleFPS`, `activeFPS`, `changeThreshold`, `excludeOwnWindows: Bool`, `showsCursor: Bool`.
+- `AccessibilityReader` (ler e agir via AX, com um único dono na plataforma porque compartilha o cache de handles):
+  - `frontmostApplication() async throws -> AppRef?`;
+  - `snapshot(_ query: AccessibilityQuery) async throws -> AccessibilitySnapshot`;
+  - `element(at: Point) async throws -> ScreenElement?`;
+  - `perform(_ actionName: String, on: ElementID) async throws`;
+  - `setValue(_ value: String, on: ElementID) async throws`;
+  - `focus(_ element: ElementID) async throws`;
+  - `changes(for app: AppRef?) -> AsyncStream<AccessibilityChange>`.
+  - `AccessibilityQuery`: `app: AppRef?` (nil = frente), `maxElements`, `maxDepth`, `interactiveOnly: Bool`, `includeOffscreen: Bool`, `roles: Set<ElementRole>?`.
+- `InputDriver`:
+  - `execute(_ primitive: InputPrimitive) async throws`, onde `InputPrimitive` é um de: `moveMouse(to)`, `mouseDown(button, at)`, `mouseUp(button, at)`, `click(button, at, count)`, `scroll(at, dx, dy)`, `press(KeyCombo)`, `typeText(String)`.
+  - `var userActivity: AsyncStream<UserInputEvent> { get }`, só com o input real da pessoa; os eventos injetados pelo agente são marcados e filtrados. `UserInputEvent`: `escapePressed(Date)`, `mouseMoved`, `mouseClicked`, `keyPressed`.
+  - Requisito: Esc duas vezes em 1 s é visto por quem consome o stream, e o executor para tudo.
+- `ApplicationController`:
+  - `open(application: String) async throws -> AppRef`;
+  - `open(url: URL) async throws`;
+  - `activate(_ app: AppRef) async throws`;
+  - `runningApplications() async throws -> [AppRef]`.
+- `AudioInput`:
+  - `start(_ config: AudioInputConfiguration) async throws -> AsyncThrowingStream<AudioChunk, Error>`;
+  - `stop() async`;
+  - `var level: AsyncStream<Float> { get }`, em RMS de 0 a 1, para a animação "ouvindo".
+  - `AudioInputConfiguration`: `format: AudioFormat?` e `voiceProcessing: Bool`, que liga o AEC.
+- `AudioOutput`:
+  - `play(_ chunks: AsyncThrowingStream<AudioChunk, Error>) async throws`;
+  - `stop() async`;
+  - `var isPlaying: Bool { get async }`.
+- `Overlay`:
+  - `show(state: AgentState, detail: String?) async`;
+  - `highlight(_ rect: Rect, style: HighlightStyle) async`;
+  - `showPointerIntent(at: Point) async`;
+  - `requestConfirmation(_ request: ConfirmationRequest) async -> Bool`, que devolve false quando expira;
+  - `hide() async`.
+- `SecretStore`:
+  - `secret(for ref: SecretRef) async throws -> Secret?`;
+  - `setSecret(_ secret: Secret, for ref: SecretRef) async throws`;
+  - `removeSecret(for ref: SecretRef) async throws`.
+  - Implementação portável incluída: `EnvironmentSecretStore`, com o mapa de `SecretRef` para variável de ambiente (`provider.jev.apiKey` → `TYPESAFE_API_KEY`, `provider.gemini.apiKey` → `GEMINI_API_KEY`, `provider.openrouter.apiKey` → `OPENROUTER_API_KEY`). Escrever nele lança `unsupported`.
+- `HardwareProfileProvider`:
+  - `current() async -> HardwareInfo`.
+  - `HardwareInfo`: `chip: String`, `architecture: String`, `physicalMemoryBytes: UInt64`, `performanceCores: Int?`, `efficiencyCores: Int?`, `hasNeuralEngine: Bool`, `osName: String`, `osVersion: OperatingSystemVersion` ou equivalente portátil.
+
+## 7. VersaillesTestSupport
+
+Um alvo portátil, só usado pelos testes, com um fake de cada protocolo:
+- `FakeScreenSource`, que emite quadros roteirizados.
+- `FakeAccessibilityReader`, que carrega snapshots de fixture JSON e registra as ações recebidas.
+- `FakeInputDriver`, que registra os primitivos e simula eventos do usuário.
+- `FakeApplicationController`.
+- `FakeAudioInput`, que lê um wav da fixture.
+- `FakeAudioOutput`.
+- `FakeOverlay`, que registra estados e responde às confirmações de forma roteirizada.
+- `InMemorySecretStore`.
+- `FakeHardwareProfile`.
+- `FakeDecisionProvider` e `FakeGeneratorProvider`, roteirizados por regras, com latência simulada configurável.
+- `FakeSpeechToText`, que emite parciais e finais roteirizados.
+- `MockHTTPTransport`, que responde por URL e corpo e registra as requisições.
+
+As fixtures ficam em `Tests/Fixtures/`. Inclua pelo menos um snapshot AX realista: uma janela do Mail com cerca de 40 elementos.
+
+## 8. Package.swift e CI (a proposta do Le Vau, que o Mansart aplica)
+
+- O novo alvo `VersaillesTestSupport` (portátil), que depende de Core, Providers e Platform.
+- Os alvos de teste `VersaillesCoreTests`, `VersaillesProvidersTests` e `VersaillesPlatformTests` (portáteis), mais `VersaillesMacTests` (só no macOS).
+- O `scripts/check-portable.sh`, que procura os imports proibidos nos alvos portáteis e sai com erro.
+- CI (Mansart):
+  - macOS com `swift build` e `swift test`;
+  - Linux com `swift build` e `swift test` só dos portáteis;
+  - a imagem do Linux alinhada à toolchain das máquinas (Swift 6.4; se não houver a tag, a mais nova disponível);
+  - o `check-portable.sh` rodando nos dois jobs.
+
+## 9. Critérios de aceite da Fase 1a
+
+1. `swift build` e `swift test` passam no imac2. O CI fica verde no macOS e no Linux.
+2. Nenhum import proibido nos portáteis: o `check-portable.sh` passa.
+3. Zero avisos de concorrência no modo Swift 6.
+4. Cada protocolo tem um fake no TestSupport e pelo menos um teste que o exercita.
+5. Testes de ida e volta: `Action` ↔ linha canônica (pelo menos 25 casos, inclusive aspas e unicode em pt-BR); `Codable` dos tipos do modelo; política de roteamento do `ProviderRegistry`; redação do `Secret` e do `Redactor`.
+6. Comentário de documentação curto em cada tipo e protocolo público.
+7. Nenhuma implementação real de plataforma ou de provedor: isso é da Fase 1b.

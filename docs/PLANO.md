@@ -1,4 +1,4 @@
-# Versailles: plano do orquestrador (versão de 19/12/2026)
+# Versailles: plano do orquestrador (versão 2, 19/12/2026)
 
 ## Objetivo
 Um agente de computer use em tempo real, de código aberto, inspirado no Skydive. Você fala ou digita, ele vê a tela, age e pode ser interrompido a qualquer momento.
@@ -37,25 +37,43 @@ Regra: os alvos portáteis nunca importam frameworks da Apple. O CI compila os a
 Depois virão `VersaillesWindows` (WGC, UI Automation, SendInput, WASAPI, Credential Manager) e `VersaillesLinux` (portal do PipeWire, AT-SPI, libei, Secret Service).
 
 ## Time (nomes da corte de Versalhes)
+Stack permitida (exclusiva deste projeto). Código: muse-ember-1.1 (qg e Pi), Devin SWE 2.1 (variantes gratuitas), Gemini Helium (Agy). Visual: GPT Astra 6.3 (preferido), kimi-k3.1-pro (qg), Gemini Neon (Agy). O gpt-6-luna-free só existe no qg do Mac local, onde não rodamos agentes.
+
 | Agente | Função | CLI e modelo | Máquina | Fase |
 |---|---|---|---|---|
-| Mansart | Integrador, o único que mexe no git: estrutura do projeto, build, assinatura, CI | qg gpt-6-luna-free | imac | 0 |
-| Perrault | Batedor: estudo do Benson e do Freefall, plataformas, voz, onboarding | qg muse-ember-1.1 | imac2 | 0 |
-| Colbert | Motor de decisão: Jev + Gemini D2, benchmark, limiares, custo e latência | qg gpt-6-luna-free | macmini | 0 |
-| Le Brun | Visual: HUD, overlays, barra de menus, onboarding | Codex GPT Astra 6.3 | imac | 1 |
-| Lully | Voz: entrada (VAD, STT, fim de turno) e saída (TTS e tempo real) | qg gpt-6-luna-free | imac | 1 |
-| Le Nôtre | Olhos: ScreenCaptureKit, diff de tela, árvore AX, OCR | Devin swe-2-1-xhigh | macmini | 1 |
-| Bontemps | Mãos: injeção de input, ações AX, undo, kill switch | Agy Gemini Helium | macmini | 1 |
-| Vauban | Segurança: SafetyGate, confirmações, injeção de prompt, privacidade | Devin swe-2-1-max | imac2 | 1 |
-| Saint-Simon | Revisor independente (não edita) | Pi muse-ember-1.1 | imac2 | 0+ |
+| Mansart | Integrador, o único que mexe no git: estrutura do projeto, build, assinatura, CI | qg muse-ember-1.1 | imac | 0+ |
+| Perrault | Batedor: estudos do Benson, do Freefall, das plataformas e da voz (entregue; card fechado) | qg muse-ember-1.1 | imac2 | 0 |
+| Colbert | Motor de decisão: benchmark e latência (entregues), depois os provedores de decisão e a camada local sem modelo (FastPath) | qg muse-ember-1.1 | macmini | 0, 1b |
+| Le Vau | Arquiteto-executor dos contratos (`docs/arquitetura/contratos.md`) | Devin swe-2-1-max | imac2 | 1a |
+| Racine | Geradores de texto: compatível com OpenAI, Anthropic e Gemini, em streaming | Agy Gemini Helium | imac | 1b |
+| Lully | Voz: spike do Apple Speech, depois entrada (VAD, STT, fim de turno) e saída (TTS) | qg muse-ember-1.1 | imac | 1 |
+| Le Nôtre | Olhos: ScreenCaptureKit, diff de tela, árvore AX (leitura e ações AX) | Devin swe-2-1-xhigh | macmini | 1 |
+| Bontemps | Mãos: CGEvent, kill switch, apps, ActionExecutor, diário e undo | Agy Gemini Helium | imac | 1 |
+| Vauban | Segurança: modelo de ameaças, SafetyGate, privacidade, Keychain e permissões | Devin swe-2-1-max | imac2 | 1 |
+| Saint-Simon | Revisor independente (não edita) | Pi muse-ember-1.1 | imac2 | 1+ |
+| Le Brun, Mignard, Rigaud | Propostas de identidade visual (Astra, Kimi e Neon); quem vencer segue com o HUD e o app | Codex / qg / Agy | imac / imac2 / macmini | 1 |
 
 ## Fases
-- **Fase 0, fundação:**
+- **Fase 0, fundação (concluída em 19/12/2026):**
   - Mansart: repositório, licença, esqueleto do SwiftPM e CI.
   - Perrault: estudos que embasam as decisões.
-  - Colbert: benchmark Jev × Gemini Decision 2 com capturas reais.
-- **Fase 1:** os módulos em paralelo, cada um no seu alvo, sem arquivos em comum.
-- **Fase 2:** o ciclo em tempo real integrado. Meta: reação abaixo de 1 s e interrupção por voz, mouse ou Esc.
+  - Colbert: benchmark Jev × Gemini Decision 2 e latência do Jev (`docs/pesquisa/latencia-jev.md`).
+- **Fase 1a, contratos:** o Le Vau implementa `docs/arquitetura/contratos.md` (tipos, protocolos, fakes, testes). Em paralelo, sem tocar no pacote principal:
+  - Lully: spike de latência do Apple Speech;
+  - Le Nôtre e Bontemps: spikes de permissões, AX, captura e input nas máquinas remotas;
+  - Vauban: modelo de ameaças e política do SafetyGate;
+  - Colbert: desenho e corpus do FastPath.
+- **Fase 1b, módulos:** cada um no seu diretório (mapa de donos em `contratos.md` §2), sem arquivos em comum.
+- **Fase 2:** o ciclo em tempo real integrado. Meta: ~300 ms do fim da fala à ação no caminho com Jev, ~110 ms no caminho local, e interrupção por voz, mouse ou Esc.
 - **Fase 3:** MCP, modos Padrão e Rápido, e avaliação com tarefas no estilo OSWorld.
 
-Toda entrega passa pelo Saint-Simon e depois pela validação do orquestrador contra o critério de aceite.
+## Regras de trabalho
+- Só o Mansart usa git. Os demais nunca fazem commit, push, branch, stash ou reset.
+- Cada agente só escreve nos diretórios de que é dono. Spikes e benchmarks ficam em pacotes separados (`spikes/<nome>/`, `bench/<nome>/`).
+- Na Fase 1b, cada agente trabalha numa cópia fora da pasta sincronizada:
+  - criar: `rsync -a --exclude .git --exclude .build ~/Developer/Versailles/ ~/work/versailles-<agente>/`;
+  - compilar e testar ali;
+  - entregar: só quando a unidade compila e passa nos testes, copiando de volta apenas os seus diretórios.
+  - Isso evita que um arquivo pela metade, vindo pelo Sync, quebre o build dos outros.
+- Chaves só em `~/.config/versailles/keys.env`, fora do repositório. Dados e capturas em `~/versailles-data/`, também fora.
+- Toda entrega passa pelo Saint-Simon e depois pela validação do orquestrador contra o critério de aceite. O commit é do Mansart.
