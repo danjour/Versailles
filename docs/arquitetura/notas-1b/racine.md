@@ -40,10 +40,35 @@ Três conectores portáteis `GeneratorProvider`, sobre `HTTPTransport`, com stre
 - **Erros no meio do stream**:
   - `OpenAICompatibleGenerator` e `GeminiGenerator` mapeiam objetos `error` com código HTTP numérico (`400..<600`) para `VersaillesError.http(status:bodyPreview:)`; caso contrário, usam `VersaillesError.providerUnavailable`.
   - `AnthropicGenerator` mapeia eventos `event: error` (ou `type: "error"`) usando `status` quando numérico (`400..<600`), ou `VersaillesError.providerUnavailable` com `<error.type>: <error.message>` redigido e truncado em 300 caracteres (sem inventar código HTTP inexistente no JSON).
-- **Erros HTTP sem enquadramento SSE**: quando um servidor responde HTTP não-2xx, `URLSessionTransport` já encerra o stream com `VersaillesError.http` redigido. Se um servidor responder 200 OK com JSON cru sem prefixo `data:`, o `SSEParser` ignora linhas fora da gramática SSE conforme a especificação.
+- **Erros HTTP sem enquadramento SSE**: quando um servidor responde HTTP não-2xx, `URLSessionTransport` já encerra o stream com `VersaillesError.http` redigido. Se um servidor responder 200 OK com JSON cru sem nenhum evento SSE com `data:`, os três geradores agora lançam `VersaillesError.decoding` em vez de emitir `.finished` vazio.
+- **Query e fragmento da `baseURL`**: ao montar o endpoint, `GeneratorSupport.makeURL` descarta quaisquer `queryItems` e `fragment` herdados da `baseURL` (evitando vazamento de chaves como `?api_key=...` na URL final). Caso algum provedor futuro precise de query fixa (ex.: `api-version` no Azure OpenAI), ela deve vir de uma opção explícita na configuração.
+- **Cancelamento no meio do stream**: no `AsyncThrowingStream` do Swift, cancelar a `Task` consumidora enquanto aguarda `next()` pode encerrar o loop com `nil` antes que `finish(throwing:)` entregue `.cancelled` (embora a `Task` interna e o transporte sejam sempre cancelados imediatamente). Quando a `Task` já nasce cancelada, o stream lança `VersaillesError.cancelled` de forma determinística antes de acionar o transporte.
 - **`reasoningEffort`**: enviado como `reasoning_effort` no `OpenAICompatibleGenerator`. Omitido em `GeminiGenerator` (varia entre `thinkingBudget` e `thinkingLevel` conforme o modelo) e `AnthropicGenerator` (exige bloco `thinking` com `budget_tokens`) para evitar HTTP 400 espúrio.
 - **Tokens no Gemini**: `outputTokens` registra `candidatesTokenCount` de `usageMetadata` (não soma `thoughtsTokenCount`).
 - **Teste ao vivo**: `LiveGeneratorTests` só é habilitado com `VERSAILLES_LIVE=1` e lê `OPENROUTER_API_KEY`, `GEMINI_API_KEY` e `ANTHROPIC_API_KEY` diretamente do ambiente, pulando silenciosamente quando a chave não está definida. Nenhuma chave é impressa ou gravada.
+
+## Correções da revisão da Fase 1b (Saint-Simon)
+
+Todos os achados sob escopo de `Generators/` foram tratados e travados por testes de regressão:
+
+1. **[importante] Stream truncado sem `[DONE]` / `message_stop`** — **corrigido**: `GeneratorSupport.runStream` recebeu `requiredTerminator`; `OpenAICompatibleGenerator` exige `[DONE]` e `AnthropicGenerator` exige `message_stop`, lançando `VersaillesError.decoding` se o EOF chegar antes do terminador (sem emitir `.finished`). `GeminiGenerator` mantém EOF como fim legítimo.
+2. **[importante] Segredo opaco ecoado verbatim em erros** — **corrigido**: `GeneratorSupport.preview` substitui o valor literal de `configuration.apiKey` por `<redacted>` *antes* de `Redactor.redact` e *antes* do truncamento em 300 caracteres. Aplicado em `mapErrorPayload`, `normalizeError` e `parseSSEJSON` nos três geradores.
+3. **[importante] `normalizeError` sem redação/truncamento em `invalidInput`, `unsupported` e `missingCapability`** — **corrigido**: `switch` exaustivo em `VersaillesError` (sem `default:`), passando todos os casos com `String` por `preview(..., limit: 300, apiKey:)`.
+4. **[importante] Query sensível da `baseURL` preservada** — **corrigido**: ambos os overloads de `GeneratorSupport.makeURL` descartam `queryItems` e `fragment` herdados da `baseURL`, mantendo apenas os `queryItems` explícitos do conector (`alt=sse` no Gemini).
+5. **[menor] Corpo 200 não-SSE virando `.finished` vazio** — **corrigido**: `StreamState.sawDataEvent` rastreia se algum evento SSE com `data:` foi recebido; EOF sem nenhum evento lança `VersaillesError.decoding` nos três geradores.
+6. **[menor] Modelo do Gemini sem validação de segmento único** — **corrigido**: após remover eventual prefixo `models/`, rejeita com `VersaillesError.invalidInput` se estiver vazio, for `.`, ou contiver `..`, `/`, `\`, `?`, `#` ou whitespace.
+7. **[menor] `code` numérica em string no erro OpenAI** — **corrigido**: `GeneratorSupport.httpStatusValue` aceita `Int`, `NSNumber` ou `String` puramente numérica ASCII em `400..<600`; códigos simbólicos como `"rate_limit_exceeded"` permanecem em `.providerUnavailable`.
+8. **[menor] `URL(string:)!` nos defaults dos presets** — **mitigado**: extraídos para constantes `public static let` únicas com comentário de invariante (evita quebrar a assinatura pública não-opcional dos presets e evita `preconditionFailure`/`fatalError`); `!` também removidos dos testes com `#require(URL(string: ...))`.
+9. **[menor] `HTTPRequest: Codable` serializa `Authorization`** — **fora do escopo do Racine** (contrato em `Sources/VersaillesProviders/Contracts/HTTP.swift`, fica com o Le Vau).
+
+Também foram endurecidos os três testes de cancelamento para verificar o término do consumidor (`caught == nil || caught == .cancelled`, refletindo a semântica de `AsyncThrowingStream` no cancelamento em voo) além do contador `cancelledStreamCount() == 1`.
+
+### Resultado da validação pós-correções
+
+- `./scripts/check-portable.sh` → passou (zero imports proibidos ou armadilhas não listadas).
+- `swift build --scratch-path ~/.versailles-build/racine --jobs 2 --target VersaillesProviders -Xswiftc -warnings-as-errors` → passou sem avisos.
+- `swift test --scratch-path ~/.versailles-build/racine --jobs 2 --filter 'Generator' -Xswiftc -warnings-as-errors` → 36 testes em 4 suítes passaram (33 executados, 3 ao vivo pulados em `LiveGenerators`; 32 testes dos geradores do Racine + `fakeGeneratorStreamsEventsAndRecordsRequest`).
+- `swift test --scratch-path ~/.versailles-build/racine --jobs 2 --filter 'SSEParser' -Xswiftc -warnings-as-errors` → 6/6 passaram.
 
 ## Pedidos de contrato
 

@@ -13,6 +13,9 @@ public struct AnthropicGenerator: GeneratorProvider, Sendable {
 
     /// Configuration for an Anthropic Messages API endpoint.
     public struct Configuration: Sendable {
+        // Invariant: static compile-time URL literal for the default Anthropic endpoint.
+        public static let defaultBaseURL = URL(string: "https://api.anthropic.com")!
+
         public var id: ProviderID
         public var displayName: String
         public var baseURL: URL
@@ -27,7 +30,7 @@ public struct AnthropicGenerator: GeneratorProvider, Sendable {
         public init(
             id: ProviderID = ProviderID(rawValue: "anthropic"),
             displayName: String = "Anthropic",
-            baseURL: URL = URL(string: "https://api.anthropic.com")!,
+            baseURL: URL = defaultBaseURL,
             model: String,
             apiKey: Secret? = nil,
             apiVersion: String = AnthropicGenerator.defaultAPIVersion,
@@ -67,6 +70,9 @@ public struct AnthropicGenerator: GeneratorProvider, Sendable {
         let config = configuration
         let selectedModel = request.modelOverride ?? config.model
         return GeneratorSupport.runStream(
+            providerName: "Anthropic",
+            apiKey: config.apiKey,
+            requiredTerminator: "message_stop",
             buildRequest: { try Self.makeHTTPRequest(for: richRequest, configuration: config) },
             transport: transport,
             initialModel: selectedModel,
@@ -85,6 +91,9 @@ public struct AnthropicGenerator: GeneratorProvider, Sendable {
         let config = configuration
         let selectedModel = request.base.modelOverride ?? config.model
         return GeneratorSupport.runStream(
+            providerName: "Anthropic",
+            apiKey: config.apiKey,
+            requiredTerminator: "message_stop",
             buildRequest: { try Self.makeHTTPRequest(for: request, configuration: config) },
             transport: transport,
             initialModel: selectedModel,
@@ -215,10 +224,14 @@ public struct AnthropicGenerator: GeneratorProvider, Sendable {
         }
 
         if sseEvent.event == "error" {
-            throw parseError(from: trimmed)
+            throw parseError(from: trimmed, apiKey: state.apiKey)
         }
 
-        let json = try GeneratorSupport.parseSSEJSON(trimmed, provider: "Anthropic")
+        let json = try GeneratorSupport.parseSSEJSON(
+            trimmed,
+            provider: "Anthropic",
+            apiKey: state.apiKey
+        )
         let eventType = sseEvent.event ?? (json["type"] as? String) ?? ""
 
         switch eventType {
@@ -227,9 +240,9 @@ public struct AnthropicGenerator: GeneratorProvider, Sendable {
 
         case "error":
             if let errorObject = json["error"] as? [String: Any] {
-                throw mapErrorObject(errorObject, raw: trimmed)
+                throw mapErrorObject(errorObject, raw: trimmed, apiKey: state.apiKey)
             }
-            throw mapErrorObject(json, raw: trimmed)
+            throw mapErrorObject(json, raw: trimmed, apiKey: state.apiKey)
 
         case "message_start":
             if let message = json["message"] as? [String: Any] {
@@ -323,32 +336,36 @@ public struct AnthropicGenerator: GeneratorProvider, Sendable {
         }
     }
 
-    private static func parseError(from data: String) -> VersaillesError {
+    private static func parseError(from data: String, apiKey: Secret?) -> VersaillesError {
         if let jsonData = data.data(using: .utf8),
            let object = try? JSONSerialization.jsonObject(with: jsonData) as? [String: Any] {
             if let errorObject = object["error"] as? [String: Any] {
-                return mapErrorObject(errorObject, raw: data)
+                return mapErrorObject(errorObject, raw: data, apiKey: apiKey)
             }
-            return mapErrorObject(object, raw: data)
+            return mapErrorObject(object, raw: data, apiKey: apiKey)
         }
         return GeneratorSupport.mapErrorPayload(
             status: nil,
             message: data,
-            fallbackProvider: "Anthropic stream error"
+            fallbackProvider: "Anthropic stream error",
+            apiKey: apiKey
         )
     }
 
-    private static func mapErrorObject(_ errorObject: [String: Any], raw: String) -> VersaillesError {
+    private static func mapErrorObject(
+        _ errorObject: [String: Any],
+        raw: String,
+        apiKey: Secret?
+    ) -> VersaillesError {
         let errorType = errorObject["type"] as? String
         let message = (errorObject["message"] as? String) ?? raw
         let combined = errorType.map { "\($0): \(message)" } ?? message
-        let status = GeneratorSupport.intValue(errorObject["status"]).flatMap {
-            (400..<600).contains($0) ? $0 : nil
-        }
+        let status = GeneratorSupport.httpStatusValue(errorObject["status"])
         return GeneratorSupport.mapErrorPayload(
             status: status,
             message: combined,
-            fallbackProvider: "Anthropic stream error"
+            fallbackProvider: "Anthropic stream error",
+            apiKey: apiKey
         )
     }
 }

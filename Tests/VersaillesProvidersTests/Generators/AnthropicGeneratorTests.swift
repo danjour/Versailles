@@ -35,7 +35,7 @@ struct AnthropicGeneratorTests {
         let v1Request = try AnthropicGenerator.makeHTTPRequest(
             for: request,
             configuration: .init(
-                baseURL: URL(string: "https://proxy.example.com/anthropic/v1/")!,
+                baseURL: #require(URL(string: "https://proxy.example.com/anthropic/v1/")),
                 model: "claude-haiku-5-5"
             )
         )
@@ -220,19 +220,129 @@ struct AnthropicGeneratorTests {
         )
 
         let consumer = Task {
+            var caught: VersaillesError?
             do {
                 for try await _ in generator.generate(GenerationRequest(messages: [ChatMessage(role: .user, content: [.text("hi")])])) {}
+            } catch let error as VersaillesError {
+                caught = error
             } catch {
-                // Expected cancellation.
+                Issue.record("Expected VersaillesError, got \(error)")
             }
+            return caught
         }
 
         try? await Task.sleep(for: .milliseconds(30))
         consumer.cancel()
         await transport.waitForCancellation()
-        _ = await consumer.value
+        let caught = await consumer.value
 
+        // Swift's AsyncThrowingStream returns nil when the consumer task is cancelled mid-await,
+        // or surfaces .cancelled if the producer finishes throwing first.
+        #expect(caught == nil || caught == .cancelled)
         #expect(transport.cancelledStreamCount() == 1)
+    }
+
+    @Test func failsWhenStreamEndsWithoutMessageStop() async {
+        let fixture = """
+        event: content_block_delta
+        data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"press"}}
+
+        """
+        let transport = ScriptedSSEHTTPTransport(steps: [.text(fixture)])
+        let generator = AnthropicGenerator(
+            configuration: .init(model: "claude-haiku-5-5", apiKey: Secret("sk-ant-testkey12345678")),
+            transport: transport
+        )
+
+        var text = ""
+        var sawFinished = false
+        var caught: VersaillesError?
+        do {
+            for try await event in generator.generate(GenerationRequest(messages: [ChatMessage(role: .user, content: [.text("press")])])) {
+                switch event {
+                case let .textDelta(chunk): text.append(chunk)
+                case .finished: sawFinished = true
+                }
+            }
+        } catch let error as VersaillesError {
+            caught = error
+        } catch {
+            Issue.record("Expected VersaillesError, got \(error)")
+        }
+
+        #expect(text == "press")
+        #expect(!sawFinished)
+        guard case let .decoding(message) = caught else {
+            Issue.record("Expected VersaillesError.decoding, got \(String(describing: caught))")
+            return
+        }
+        #expect(message.contains("message_stop"))
+    }
+
+    @Test func scrubsOpaqueLiteralSecretFromErrorEvent() async {
+        let opaqueSecret = "plainanthsecret123456"
+        let fixture = """
+        event: error
+        data: {"type":"error","error":{"type":"authentication_error","message":"rejected \(opaqueSecret) verbatim"}}
+
+        """
+        let transport = ScriptedSSEHTTPTransport(steps: [.text(fixture)])
+        let generator = AnthropicGenerator(
+            configuration: .init(model: "claude-haiku-5-5", apiKey: Secret(opaqueSecret)),
+            transport: transport
+        )
+
+        var caught: VersaillesError?
+        do {
+            for try await _ in generator.generate(GenerationRequest(messages: [ChatMessage(role: .user, content: [.text("hi")])])) {}
+        } catch let error as VersaillesError {
+            caught = error
+        } catch {
+            Issue.record("Expected VersaillesError, got \(error)")
+        }
+
+        guard case let .providerUnavailable(preview) = caught else {
+            Issue.record("Expected VersaillesError.providerUnavailable, got \(String(describing: caught))")
+            return
+        }
+        #expect(!preview.contains(opaqueSecret))
+        #expect(preview.contains("<redacted>"))
+    }
+
+    @Test func discardsQueryAndFragmentFromBaseURL() throws {
+        let baseURL = try #require(URL(string: "https://proxy.example.com/anthropic/v1/?api_key=supersecretquery#frag"))
+        let request = try AnthropicGenerator.makeHTTPRequest(
+            for: RichGenerationRequest(base: GenerationRequest(messages: [ChatMessage(role: .user, content: [.text("hi")])])),
+            configuration: .init(baseURL: baseURL, model: "claude-haiku-5-5")
+        )
+        #expect(request.url.absoluteString == "https://proxy.example.com/anthropic/v1/messages")
+        #expect(!request.url.absoluteString.contains("supersecretquery"))
+    }
+
+    @Test func failsWhen200ResponseIsNotSSE() async {
+        let transport = ScriptedSSEHTTPTransport(steps: [.text("{\"content\":[{\"text\":\"hi\"}]}\n")])
+        let generator = AnthropicGenerator(
+            configuration: .init(model: "claude-haiku-5-5"),
+            transport: transport
+        )
+
+        var sawFinished = false
+        var caught: VersaillesError?
+        do {
+            for try await event in generator.generate(GenerationRequest(messages: [ChatMessage(role: .user, content: [.text("hi")])])) {
+                if case .finished = event { sawFinished = true }
+            }
+        } catch let error as VersaillesError {
+            caught = error
+        } catch {
+            Issue.record("Expected VersaillesError, got \(error)")
+        }
+
+        #expect(!sawFinished)
+        guard case .decoding = caught else {
+            Issue.record("Expected VersaillesError.decoding, got \(String(describing: caught))")
+            return
+        }
     }
 
     @Test func allThreeGeneratorsRegisterAndRouteInProviderRegistry() async {

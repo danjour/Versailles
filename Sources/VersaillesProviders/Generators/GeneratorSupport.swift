@@ -27,11 +27,8 @@ enum GeneratorSupport {
         let allSegments = existingSegments + appendedSegments
         components.path = "/" + allSegments.joined(separator: "/")
 
-        if !queryItems.isEmpty {
-            var existing = components.queryItems ?? []
-            existing.append(contentsOf: queryItems)
-            components.queryItems = existing
-        }
+        components.queryItems = queryItems.isEmpty ? nil : queryItems
+        components.fragment = nil
 
         guard let url = components.url else {
             throw VersaillesError.invalidInput("Failed to construct provider endpoint URL")
@@ -67,11 +64,9 @@ enum GeneratorSupport {
             components.path = "/" + (existingSegments + suffix).joined(separator: "/")
         }
 
-        if !queryItems.isEmpty {
-            var existing = components.queryItems ?? []
-            existing.append(contentsOf: queryItems)
-            components.queryItems = existing
-        }
+        // Discard inherited query items and fragments so keys in baseURL never leak into requests.
+        components.queryItems = queryItems.isEmpty ? nil : queryItems
+        components.fragment = nil
 
         guard let url = components.url else {
             throw VersaillesError.invalidInput("Failed to construct provider endpoint URL")
@@ -79,23 +74,42 @@ enum GeneratorSupport {
         return url
     }
 
+    /// Scrubs any literal configured secret, applies pattern redaction, and caps length at `limit`.
+    static func preview(
+        _ text: String,
+        limit: Int = errorPreviewLimit,
+        apiKey: Secret? = nil
+    ) -> String {
+        var scrubbed = text
+        if let revealed = apiKey?.reveal(), !revealed.isEmpty {
+            scrubbed = scrubbed.replacingOccurrences(of: revealed, with: "<redacted>")
+        }
+        let redacted = Redactor.redact(scrubbed)
+        return String(redacted.prefix(max(0, limit)))
+    }
+
     /// Converts a raw error payload or message into a redacted, truncated `VersaillesError`.
     static func mapErrorPayload(
         status: Int?,
         message: String,
-        fallbackProvider: String
+        fallbackProvider: String,
+        apiKey: Secret? = nil
     ) -> VersaillesError {
-        let preview = Redactor.httpBodyPreview(message, limit: errorPreviewLimit)
+        let redactedPreview = preview(message, limit: errorPreviewLimit, apiKey: apiKey)
         if let status {
-            return .http(status: status, bodyPreview: preview)
+            return .http(status: status, bodyPreview: redactedPreview)
         }
-        let detail = preview.isEmpty ? fallbackProvider : preview
+        let detail = redactedPreview.isEmpty ? fallbackProvider : redactedPreview
         return .providerUnavailable(detail)
     }
 
-    /// Ensures any `VersaillesError.http` preview is redacted and capped at 300 characters,
-    /// and translates URL/cancellation errors to portable `VersaillesError` cases.
-    static func normalizeError(_ error: any Error, cancelled: Bool) -> any Error {
+    /// Ensures any string-bearing `VersaillesError` preview is redacted (including literal key
+    /// value) and capped at 300 characters, and translates URL/cancellation errors.
+    static func normalizeError(
+        _ error: any Error,
+        cancelled: Bool,
+        apiKey: Secret? = nil
+    ) -> any Error {
         if cancelled || error is CancellationError {
             return VersaillesError.cancelled
         }
@@ -107,7 +121,7 @@ enum GeneratorSupport {
                 return VersaillesError.timeout
             }
             return VersaillesError.network(
-                Redactor.httpBodyPreview(urlError.localizedDescription, limit: errorPreviewLimit)
+                preview(urlError.localizedDescription, limit: errorPreviewLimit, apiKey: apiKey)
             )
         }
         if let versaillesError = error as? VersaillesError {
@@ -115,26 +129,44 @@ enum GeneratorSupport {
             case let .http(status, bodyPreview):
                 return VersaillesError.http(
                     status: status,
-                    bodyPreview: Redactor.httpBodyPreview(bodyPreview, limit: errorPreviewLimit)
+                    bodyPreview: preview(bodyPreview, limit: errorPreviewLimit, apiKey: apiKey)
                 )
             case let .network(message):
                 return VersaillesError.network(
-                    Redactor.httpBodyPreview(message, limit: errorPreviewLimit)
+                    preview(message, limit: errorPreviewLimit, apiKey: apiKey)
                 )
             case let .providerUnavailable(message):
                 return VersaillesError.providerUnavailable(
-                    Redactor.httpBodyPreview(message, limit: errorPreviewLimit)
+                    preview(message, limit: errorPreviewLimit, apiKey: apiKey)
                 )
             case let .decoding(message):
                 return VersaillesError.decoding(
-                    Redactor.httpBodyPreview(message, limit: errorPreviewLimit)
+                    preview(message, limit: errorPreviewLimit, apiKey: apiKey)
                 )
-            default:
-                return versaillesError
+            case let .invalidInput(message):
+                return VersaillesError.invalidInput(
+                    preview(message, limit: errorPreviewLimit, apiKey: apiKey)
+                )
+            case let .unsupported(message):
+                return VersaillesError.unsupported(
+                    preview(message, limit: errorPreviewLimit, apiKey: apiKey)
+                )
+            case let .missingCapability(message):
+                return VersaillesError.missingCapability(
+                    preview(message, limit: errorPreviewLimit, apiKey: apiKey)
+                )
+            case let .permissionDenied(permission):
+                return VersaillesError.permissionDenied(permission)
+            case let .elementNotFound(elementID):
+                return VersaillesError.elementNotFound(elementID)
+            case .timeout:
+                return VersaillesError.timeout
+            case .cancelled:
+                return VersaillesError.cancelled
             }
         }
         return VersaillesError.network(
-            Redactor.httpBodyPreview(String(describing: error), limit: errorPreviewLimit)
+            preview(String(describing: error), limit: errorPreviewLimit, apiKey: apiKey)
         )
     }
 
@@ -168,7 +200,11 @@ enum GeneratorSupport {
     }
 
     /// Parses a JSON object from SSE `data`.
-    static func parseSSEJSON(_ dataString: String, provider: String) throws -> [String: Any] {
+    static func parseSSEJSON(
+        _ dataString: String,
+        provider: String,
+        apiKey: Secret? = nil
+    ) throws -> [String: Any] {
         guard let data = dataString.data(using: .utf8) else {
             throw VersaillesError.decoding("\(provider) SSE payload was not valid UTF-8")
         }
@@ -176,12 +212,12 @@ enum GeneratorSupport {
         do {
             parsed = try JSONSerialization.jsonObject(with: data)
         } catch {
-            let preview = Redactor.httpBodyPreview(dataString, limit: errorPreviewLimit)
-            throw VersaillesError.decoding("\(provider) SSE JSON error: \(preview)")
+            let redactedPreview = preview(dataString, limit: errorPreviewLimit, apiKey: apiKey)
+            throw VersaillesError.decoding("\(provider) SSE JSON error: \(redactedPreview)")
         }
         guard let object = parsed as? [String: Any] else {
-            let preview = Redactor.httpBodyPreview(dataString, limit: errorPreviewLimit)
-            throw VersaillesError.decoding("\(provider) SSE payload was not a JSON object: \(preview)")
+            let redactedPreview = preview(dataString, limit: errorPreviewLimit, apiKey: apiKey)
+            throw VersaillesError.decoding("\(provider) SSE payload was not a JSON object: \(redactedPreview)")
         }
         return object
     }
@@ -195,6 +231,24 @@ enum GeneratorSupport {
             return number.intValue
         }
         return nil
+    }
+
+    /// Extracts an HTTP error status (`400..<600`) from an integer or ASCII-numeric string.
+    static func httpStatusValue(_ value: Any?) -> Int? {
+        let candidate: Int?
+        if let numeric = intValue(value) {
+            candidate = numeric
+        } else if let string = value as? String {
+            let trimmed = string.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty, trimmed.allSatisfy({ $0.isASCII && $0.isNumber }) {
+                candidate = Int(trimmed)
+            } else {
+                candidate = nil
+            }
+        } else {
+            candidate = nil
+        }
+        return candidate.flatMap { (400..<600).contains($0) ? $0 : nil }
     }
 
     /// Builds a `data:<mime>;base64,<data>` URL for inline image payloads.
@@ -217,9 +271,12 @@ enum GeneratorSupport {
         return joined.isEmpty ? nil : joined
     }
 
-    /// Runs a streaming request over `HTTPTransport`, wiring immediate task cancellation
-    /// and normalizing errors to `VersaillesError`.
+    /// Runs a streaming request over `HTTPTransport`, wiring immediate task cancellation,
+    /// SSE framing/terminator validation, and normalized redacted errors.
     static func runStream<Event: Sendable>(
+        providerName: String,
+        apiKey: Secret? = nil,
+        requiredTerminator: String? = nil,
         buildRequest: @escaping @Sendable () throws -> HTTPRequest,
         transport: any HTTPTransport,
         initialModel: String,
@@ -236,7 +293,7 @@ enum GeneratorSupport {
             let task = Task {
                 let clock = ContinuousClock()
                 let startedAt = clock.now
-                var state = StreamState(model: initialModel, startedAt: startedAt)
+                var state = StreamState(model: initialModel, startedAt: startedAt, apiKey: apiKey)
                 var parser = SSEParser()
 
                 do {
@@ -262,6 +319,7 @@ enum GeneratorSupport {
                             if Task.isCancelled {
                                 throw VersaillesError.cancelled
                             }
+                            state.sawDataEvent = true
                             let step = try processEvent(sseEvent, &state)
                             for event in step.events {
                                 continuation.yield(event)
@@ -282,6 +340,7 @@ enum GeneratorSupport {
                             if Task.isCancelled {
                                 throw VersaillesError.cancelled
                             }
+                            state.sawDataEvent = true
                             let step = try processEvent(sseEvent, &state)
                             for event in step.events {
                                 continuation.yield(event)
@@ -297,6 +356,16 @@ enum GeneratorSupport {
                         if Task.isCancelled {
                             throw VersaillesError.cancelled
                         }
+                        if !state.sawDataEvent {
+                            throw VersaillesError.decoding(
+                                "\(providerName) response was not SSE (no data events received)"
+                            )
+                        }
+                        if let requiredTerminator {
+                            throw VersaillesError.decoding(
+                                "\(providerName) SSE stream ended before \(requiredTerminator)"
+                            )
+                        }
                         for event in finalize(&state) {
                             continuation.yield(event)
                         }
@@ -304,7 +373,9 @@ enum GeneratorSupport {
 
                     continuation.finish()
                 } catch {
-                    continuation.finish(throwing: normalizeError(error, cancelled: Task.isCancelled))
+                    continuation.finish(
+                        throwing: normalizeError(error, cancelled: Task.isCancelled, apiKey: apiKey)
+                    )
                 }
             }
 
@@ -322,6 +393,8 @@ enum GeneratorSupport {
         var startedAt: ContinuousClock.Instant
         var timeToFirstToken: Duration?
         var toolCalls = ToolCallAccumulator()
+        var apiKey: Secret?
+        var sawDataEvent = false
 
         mutating func recordFirstTokenIfNeeded() {
             if timeToFirstToken == nil {

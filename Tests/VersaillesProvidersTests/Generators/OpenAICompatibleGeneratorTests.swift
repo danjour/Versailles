@@ -73,7 +73,7 @@ struct OpenAICompatibleGeneratorTests {
             for: RichGenerationRequest(base: request),
             configuration: .lmStudio(
                 model: "local-model",
-                baseURL: URL(string: "http://127.0.0.1:1234/v1/")!
+                baseURL: #require(URL(string: "http://127.0.0.1:1234/v1/"))
             )
         )
         #expect(lmStudio.url.absoluteString == "http://127.0.0.1:1234/v1/chat/completions")
@@ -286,21 +286,27 @@ struct OpenAICompatibleGeneratorTests {
 
         let consumer = Task {
             var chunks: [String] = []
+            var caught: VersaillesError?
             do {
                 for try await event in generator.generate(GenerationRequest(messages: [ChatMessage(role: .user, content: [.text("hi")])])) {
                     if case let .textDelta(chunk) = event { chunks.append(chunk) }
                 }
+            } catch let error as VersaillesError {
+                caught = error
             } catch {
-                // Cancellation is expected.
+                Issue.record("Expected VersaillesError, got \(error)")
             }
-            return chunks
+            return (chunks, caught)
         }
 
         try? await Task.sleep(for: .milliseconds(30))
         consumer.cancel()
         await transport.waitForCancellation()
-        _ = await consumer.value
+        let (_, caught) = await consumer.value
 
+        // Swift's AsyncThrowingStream returns nil when the consumer task is cancelled mid-await,
+        // or surfaces .cancelled if the producer finishes throwing first.
+        #expect(caught == nil || caught == .cancelled)
         #expect(transport.cancelledStreamCount() == 1)
     }
 
@@ -329,5 +335,204 @@ struct OpenAICompatibleGeneratorTests {
         let caught = await task.value
         #expect(caught == .cancelled)
         #expect(transport.startedStreamCount() == 0)
+    }
+
+    @Test func failsWhenStreamEndsWithoutDoneTerminator() async {
+        let fixture = "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"cli\"}}]}\n\n"
+        let transport = ScriptedSSEHTTPTransport(steps: [.text(fixture)])
+        let generator = OpenAICompatibleGenerator(
+            configuration: .openAI(model: "gpt-6-luna", apiKey: Secret("sk-proj-testkey12345678")),
+            transport: transport
+        )
+
+        var text = ""
+        var sawFinished = false
+        var caught: VersaillesError?
+        do {
+            for try await event in generator.generate(GenerationRequest(messages: [ChatMessage(role: .user, content: [.text("go")])])) {
+                switch event {
+                case let .textDelta(chunk): text.append(chunk)
+                case .finished: sawFinished = true
+                }
+            }
+        } catch let error as VersaillesError {
+            caught = error
+        } catch {
+            Issue.record("Expected VersaillesError, got \(error)")
+        }
+
+        #expect(text == "cli")
+        #expect(!sawFinished)
+        guard case let .decoding(message) = caught else {
+            Issue.record("Expected VersaillesError.decoding, got \(String(describing: caught))")
+            return
+        }
+        #expect(message.contains("[DONE]"))
+    }
+
+    @Test func scrubsOpaqueLiteralSecretFromMidStreamErrorAndMalformedJSON() async {
+        let opaqueSecret = "plaincustomsecret123456"
+        let errorFixture = """
+        data: {"error":{"code":400,"message":"rejected: \(opaqueSecret) for this account"}}
+
+        """
+        let transport = ScriptedSSEHTTPTransport(steps: [.text(errorFixture)])
+        let generator = OpenAICompatibleGenerator(
+            configuration: .openAI(model: "gpt-6-luna", apiKey: Secret(opaqueSecret)),
+            transport: transport
+        )
+
+        var caught: VersaillesError?
+        do {
+            for try await _ in generator.generate(GenerationRequest(messages: [ChatMessage(role: .user, content: [.text("hi")])])) {}
+        } catch let error as VersaillesError {
+            caught = error
+        } catch {
+            Issue.record("Expected VersaillesError, got \(error)")
+        }
+
+        guard case let .http(status, preview) = caught else {
+            Issue.record("Expected VersaillesError.http, got \(String(describing: caught))")
+            return
+        }
+        #expect(status == 400)
+        #expect(!preview.contains(opaqueSecret))
+        #expect(preview.contains("<redacted>"))
+
+        // Malformed SSE JSON containing the literal opaque secret must also scrub it.
+        transport.setSteps([.text("data: {bad json \(opaqueSecret)\n\n")])
+        caught = nil
+        do {
+            for try await _ in generator.generate(GenerationRequest(messages: [ChatMessage(role: .user, content: [.text("hi")])])) {}
+        } catch let error as VersaillesError {
+            caught = error
+        } catch {
+            Issue.record("Expected VersaillesError, got \(error)")
+        }
+
+        guard case let .decoding(decodeMessage) = caught else {
+            Issue.record("Expected VersaillesError.decoding, got \(String(describing: caught))")
+            return
+        }
+        #expect(!decodeMessage.contains(opaqueSecret))
+        #expect(decodeMessage.contains("<redacted>"))
+    }
+
+    @Test func normalizesInvalidInputUnsupportedAndMissingCapabilityErrors() async {
+        let opaqueSecret = "plaincustomsecret123456"
+        let padding = String(repeating: "z", count: 500)
+        let cases: [VersaillesError] = [
+            .invalidInput("bad input \(opaqueSecret) \(padding)"),
+            .unsupported("unsupported \(opaqueSecret) \(padding)"),
+            .missingCapability("missing \(opaqueSecret) \(padding)"),
+        ]
+
+        let generator = OpenAICompatibleGenerator(
+            configuration: .openAI(model: "gpt-6-luna", apiKey: Secret(opaqueSecret)),
+            transport: ScriptedSSEHTTPTransport()
+        )
+
+        for inputError in cases {
+            let transport = ScriptedSSEHTTPTransport(steps: [.fail(inputError)])
+            let provider = OpenAICompatibleGenerator(
+                configuration: generator.configuration,
+                transport: transport
+            )
+
+            var caught: VersaillesError?
+            do {
+                for try await _ in provider.generate(GenerationRequest(messages: [ChatMessage(role: .user, content: [.text("hi")])])) {}
+            } catch let error as VersaillesError {
+                caught = error
+            } catch {
+                Issue.record("Expected VersaillesError, got \(error)")
+            }
+
+            let message: String
+            switch caught {
+            case let .invalidInput(text), let .unsupported(text), let .missingCapability(text):
+                message = text
+            default:
+                Issue.record("Unexpected error case: \(String(describing: caught))")
+                continue
+            }
+            #expect(message.count <= 300)
+            #expect(!message.contains(opaqueSecret))
+            #expect(message.contains("<redacted>"))
+        }
+    }
+
+    @Test func discardsQueryAndFragmentFromBaseURL() throws {
+        let baseURL = try #require(URL(string: "https://proxy.example.com/v1?api_key=supersecretqueryvalue#frag"))
+        let httpRequest = try OpenAICompatibleGenerator.makeHTTPRequest(
+            for: RichGenerationRequest(base: GenerationRequest(messages: [ChatMessage(role: .user, content: [.text("hi")])])),
+            configuration: .openAI(model: "gpt-6-luna", apiKey: Secret("sk-proj-test12345678"), baseURL: baseURL)
+        )
+        #expect(httpRequest.url.absoluteString == "https://proxy.example.com/v1/chat/completions")
+        #expect(!httpRequest.url.absoluteString.contains("supersecretqueryvalue"))
+    }
+
+    @Test func failsWhen200ResponseIsNotSSE() async {
+        let rawJSON = "{\"choices\":[{\"message\":{\"content\":\"click @e1\"}}]}\n"
+        let transport = ScriptedSSEHTTPTransport(steps: [.text(rawJSON)])
+        let generator = OpenAICompatibleGenerator(
+            configuration: .openAI(model: "gpt-6-luna", apiKey: Secret("sk-proj-testkey12345678")),
+            transport: transport
+        )
+
+        var sawFinished = false
+        var caught: VersaillesError?
+        do {
+            for try await event in generator.generate(GenerationRequest(messages: [ChatMessage(role: .user, content: [.text("go")])])) {
+                if case .finished = event { sawFinished = true }
+            }
+        } catch let error as VersaillesError {
+            caught = error
+        } catch {
+            Issue.record("Expected VersaillesError, got \(error)")
+        }
+
+        #expect(!sawFinished)
+        guard case .decoding = caught else {
+            Issue.record("Expected VersaillesError.decoding, got \(String(describing: caught))")
+            return
+        }
+    }
+
+    @Test func mapsNumericStringErrorCodeToHTTPAndKeepsNonNumericUnavailable() async {
+        let numericCode = """
+        data: {"error":{"code":"429","message":"slow down"}}
+
+        """
+        let transport = ScriptedSSEHTTPTransport(steps: [.text(numericCode)])
+        let generator = OpenAICompatibleGenerator(
+            configuration: .openAI(model: "gpt-6-luna", apiKey: Secret("sk-proj-testkey12345678")),
+            transport: transport
+        )
+
+        var caught: VersaillesError?
+        do {
+            for try await _ in generator.generate(GenerationRequest(messages: [ChatMessage(role: .user, content: [.text("go")])])) {}
+        } catch let error as VersaillesError {
+            caught = error
+        } catch {
+            Issue.record("Expected VersaillesError, got \(error)")
+        }
+        #expect(caught == .http(status: 429, bodyPreview: "slow down"))
+
+        let symbolicCode = """
+        data: {"error":{"code":"rate_limit_exceeded","message":"slow down"}}
+
+        """
+        transport.setSteps([.text(symbolicCode)])
+        caught = nil
+        do {
+            for try await _ in generator.generate(GenerationRequest(messages: [ChatMessage(role: .user, content: [.text("go")])])) {}
+        } catch let error as VersaillesError {
+            caught = error
+        } catch {
+            Issue.record("Expected VersaillesError, got \(error)")
+        }
+        #expect(caught == .providerUnavailable("slow down"))
     }
 }

@@ -8,6 +8,9 @@ import VersaillesCore
 public struct GeminiGenerator: GeneratorProvider, Sendable {
     /// Configuration for a Gemini generator endpoint.
     public struct Configuration: Sendable {
+        // Invariant: static compile-time URL literal for the default Gemini endpoint.
+        public static let defaultBaseURL = URL(string: "https://generativelanguage.googleapis.com/v1beta")!
+
         public var id: ProviderID
         public var displayName: String
         public var baseURL: URL
@@ -20,7 +23,7 @@ public struct GeminiGenerator: GeneratorProvider, Sendable {
         public init(
             id: ProviderID = ProviderID(rawValue: "gemini"),
             displayName: String = "Google Gemini",
-            baseURL: URL = URL(string: "https://generativelanguage.googleapis.com/v1beta")!,
+            baseURL: URL = defaultBaseURL,
             model: String,
             apiKey: Secret? = nil,
             extraHeaders: [String: String] = [:],
@@ -56,6 +59,9 @@ public struct GeminiGenerator: GeneratorProvider, Sendable {
         let config = configuration
         let selectedModel = request.modelOverride ?? config.model
         return GeneratorSupport.runStream(
+            providerName: "Gemini",
+            apiKey: config.apiKey,
+            requiredTerminator: nil,
             buildRequest: { try Self.makeHTTPRequest(for: richRequest, configuration: config) },
             transport: transport,
             initialModel: selectedModel,
@@ -74,6 +80,9 @@ public struct GeminiGenerator: GeneratorProvider, Sendable {
         let config = configuration
         let selectedModel = request.base.modelOverride ?? config.model
         return GeneratorSupport.runStream(
+            providerName: "Gemini",
+            apiKey: config.apiKey,
+            requiredTerminator: nil,
             buildRequest: { try Self.makeHTTPRequest(for: request, configuration: config) },
             transport: transport,
             initialModel: selectedModel,
@@ -97,6 +106,16 @@ public struct GeminiGenerator: GeneratorProvider, Sendable {
             throw VersaillesError.invalidInput("Gemini generator model cannot be empty")
         }
         let modelName = rawModel.hasPrefix("models/") ? String(rawModel.dropFirst("models/".count)) : rawModel
+        guard !modelName.isEmpty,
+              modelName != ".",
+              !modelName.contains(".."),
+              !modelName.contains("/"),
+              !modelName.contains("\\"),
+              !modelName.contains("?"),
+              !modelName.contains("#"),
+              !modelName.contains(where: \.isWhitespace) else {
+            throw VersaillesError.invalidInput("Gemini generator model must be a single valid URL path segment")
+        }
 
         let endpoint = try GeneratorSupport.makeURL(
             baseURL: configuration.baseURL,
@@ -216,17 +235,21 @@ public struct GeminiGenerator: GeneratorProvider, Sendable {
         }
 
         if sseEvent.event == "error" {
-            throw parseError(from: trimmed)
+            throw parseError(from: trimmed, apiKey: state.apiKey)
         }
 
         if trimmed == "[DONE]" {
             return .init(events: [.finished(state.makeUsage())], isDone: true)
         }
 
-        let json = try GeneratorSupport.parseSSEJSON(trimmed, provider: "Gemini")
+        let json = try GeneratorSupport.parseSSEJSON(
+            trimmed,
+            provider: "Gemini",
+            apiKey: state.apiKey
+        )
 
         if let errorObject = json["error"] as? [String: Any] {
-            throw mapErrorObject(errorObject, raw: trimmed)
+            throw mapErrorObject(errorObject, raw: trimmed, apiKey: state.apiKey)
         }
 
         if let modelVersion = json["modelVersion"] as? String, !modelVersion.isEmpty {
@@ -294,29 +317,34 @@ public struct GeminiGenerator: GeneratorProvider, Sendable {
         return .init(events: events, isDone: false)
     }
 
-    private static func parseError(from data: String) -> VersaillesError {
+    private static func parseError(from data: String, apiKey: Secret?) -> VersaillesError {
         if let jsonData = data.data(using: .utf8),
            let object = try? JSONSerialization.jsonObject(with: jsonData) as? [String: Any] {
             if let errorObject = object["error"] as? [String: Any] {
-                return mapErrorObject(errorObject, raw: data)
+                return mapErrorObject(errorObject, raw: data, apiKey: apiKey)
             }
-            return mapErrorObject(object, raw: data)
+            return mapErrorObject(object, raw: data, apiKey: apiKey)
         }
         return GeneratorSupport.mapErrorPayload(
             status: nil,
             message: data,
-            fallbackProvider: "Gemini stream error"
+            fallbackProvider: "Gemini stream error",
+            apiKey: apiKey
         )
     }
 
-    private static func mapErrorObject(_ errorObject: [String: Any], raw: String) -> VersaillesError {
-        let code = GeneratorSupport.intValue(errorObject["code"])
-        let httpStatus = code.flatMap { (400..<600).contains($0) ? $0 : nil }
+    private static func mapErrorObject(
+        _ errorObject: [String: Any],
+        raw: String,
+        apiKey: Secret?
+    ) -> VersaillesError {
+        let httpStatus = GeneratorSupport.httpStatusValue(errorObject["code"])
         let message = (errorObject["message"] as? String) ?? raw
         return GeneratorSupport.mapErrorPayload(
             status: httpStatus,
             message: message,
-            fallbackProvider: "Gemini stream error"
+            fallbackProvider: "Gemini stream error",
+            apiKey: apiKey
         )
     }
 }

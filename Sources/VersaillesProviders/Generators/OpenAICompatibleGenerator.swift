@@ -43,11 +43,17 @@ public struct OpenAICompatibleGenerator: GeneratorProvider, Sendable {
             self.capabilities = capabilities
         }
 
+        // Invariant: static compile-time URL literals for built-in presets.
+        public static let defaultOpenAIBaseURL = URL(string: "https://api.openai.com/v1")!
+        public static let defaultOpenRouterBaseURL = URL(string: "https://openrouter.ai/api/v1")!
+        public static let defaultOllamaBaseURL = URL(string: "http://localhost:11434/v1")!
+        public static let defaultLMStudioBaseURL = URL(string: "http://localhost:1234/v1")!
+
         /// Preset for OpenAI (`https://api.openai.com/v1`).
         public static func openAI(
             model: String,
             apiKey: Secret,
-            baseURL: URL = URL(string: "https://api.openai.com/v1")!,
+            baseURL: URL = defaultOpenAIBaseURL,
             timeout: Duration? = nil
         ) -> Configuration {
             Configuration(
@@ -64,7 +70,7 @@ public struct OpenAICompatibleGenerator: GeneratorProvider, Sendable {
         public static func openRouter(
             model: String,
             apiKey: Secret,
-            baseURL: URL = URL(string: "https://openrouter.ai/api/v1")!,
+            baseURL: URL = defaultOpenRouterBaseURL,
             appURL: String? = nil,
             appTitle: String? = nil,
             timeout: Duration? = nil
@@ -86,7 +92,7 @@ public struct OpenAICompatibleGenerator: GeneratorProvider, Sendable {
         /// Preset for a local Ollama server (`http://localhost:11434/v1`).
         public static func ollama(
             model: String,
-            baseURL: URL = URL(string: "http://localhost:11434/v1")!,
+            baseURL: URL = defaultOllamaBaseURL,
             apiKey: Secret? = nil,
             timeout: Duration? = nil
         ) -> Configuration {
@@ -103,7 +109,7 @@ public struct OpenAICompatibleGenerator: GeneratorProvider, Sendable {
         /// Preset for a local LM Studio server (`http://localhost:1234/v1`).
         public static func lmStudio(
             model: String,
-            baseURL: URL = URL(string: "http://localhost:1234/v1")!,
+            baseURL: URL = defaultLMStudioBaseURL,
             apiKey: Secret? = nil,
             timeout: Duration? = nil
         ) -> Configuration {
@@ -136,6 +142,9 @@ public struct OpenAICompatibleGenerator: GeneratorProvider, Sendable {
         let config = configuration
         let selectedModel = request.modelOverride ?? config.model
         return GeneratorSupport.runStream(
+            providerName: "OpenAI-compatible",
+            apiKey: config.apiKey,
+            requiredTerminator: "[DONE]",
             buildRequest: { try Self.makeHTTPRequest(for: richRequest, configuration: config) },
             transport: transport,
             initialModel: selectedModel,
@@ -154,6 +163,9 @@ public struct OpenAICompatibleGenerator: GeneratorProvider, Sendable {
         let config = configuration
         let selectedModel = request.base.modelOverride ?? config.model
         return GeneratorSupport.runStream(
+            providerName: "OpenAI-compatible",
+            apiKey: config.apiKey,
+            requiredTerminator: "[DONE]",
             buildRequest: { try Self.makeHTTPRequest(for: request, configuration: config) },
             transport: transport,
             initialModel: selectedModel,
@@ -303,7 +315,7 @@ public struct OpenAICompatibleGenerator: GeneratorProvider, Sendable {
         }
 
         if sseEvent.event == "error" {
-            throw parseError(from: trimmed)
+            throw parseError(from: trimmed, apiKey: state.apiKey)
         }
 
         if trimmed == "[DONE]" {
@@ -315,16 +327,21 @@ public struct OpenAICompatibleGenerator: GeneratorProvider, Sendable {
             return .init(events: events, isDone: true)
         }
 
-        let json = try GeneratorSupport.parseSSEJSON(trimmed, provider: "OpenAI-compatible")
+        let json = try GeneratorSupport.parseSSEJSON(
+            trimmed,
+            provider: "OpenAI-compatible",
+            apiKey: state.apiKey
+        )
 
         if let errorObject = json["error"] as? [String: Any] {
-            throw mapErrorObject(errorObject, raw: trimmed)
+            throw mapErrorObject(errorObject, raw: trimmed, apiKey: state.apiKey)
         }
         if let errorMessage = json["error"] as? String {
             throw GeneratorSupport.mapErrorPayload(
                 status: nil,
                 message: errorMessage,
-                fallbackProvider: "OpenAI-compatible stream error"
+                fallbackProvider: "OpenAI-compatible stream error",
+                apiKey: state.apiKey
             )
         }
 
@@ -386,36 +403,36 @@ public struct OpenAICompatibleGenerator: GeneratorProvider, Sendable {
         return .init(events: events, isDone: false)
     }
 
-    private static func parseError(from data: String) -> VersaillesError {
+    private static func parseError(from data: String, apiKey: Secret?) -> VersaillesError {
         if let jsonData = data.data(using: .utf8),
            let object = try? JSONSerialization.jsonObject(with: jsonData) as? [String: Any] {
             if let errorObject = object["error"] as? [String: Any] {
-                return mapErrorObject(errorObject, raw: data)
+                return mapErrorObject(errorObject, raw: data, apiKey: apiKey)
             }
-            return mapErrorObject(object, raw: data)
+            return mapErrorObject(object, raw: data, apiKey: apiKey)
         }
         return GeneratorSupport.mapErrorPayload(
             status: nil,
             message: data,
-            fallbackProvider: "OpenAI-compatible stream error"
+            fallbackProvider: "OpenAI-compatible stream error",
+            apiKey: apiKey
         )
     }
 
-    private static func mapErrorObject(_ errorObject: [String: Any], raw: String) -> VersaillesError {
-        let status: Int?
-        if let numeric = GeneratorSupport.intValue(errorObject["status"]), (400..<600).contains(numeric) {
-            status = numeric
-        } else if let code = GeneratorSupport.intValue(errorObject["code"]), (400..<600).contains(code) {
-            status = code
-        } else {
-            status = nil
-        }
+    private static func mapErrorObject(
+        _ errorObject: [String: Any],
+        raw: String,
+        apiKey: Secret?
+    ) -> VersaillesError {
+        let status = GeneratorSupport.httpStatusValue(errorObject["status"])
+            ?? GeneratorSupport.httpStatusValue(errorObject["code"])
 
         let message = (errorObject["message"] as? String) ?? raw
         return GeneratorSupport.mapErrorPayload(
             status: status,
             message: message,
-            fallbackProvider: "OpenAI-compatible stream error"
+            fallbackProvider: "OpenAI-compatible stream error",
+            apiKey: apiKey
         )
     }
 }

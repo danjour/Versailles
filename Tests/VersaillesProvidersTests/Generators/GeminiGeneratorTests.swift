@@ -160,18 +160,123 @@ struct GeminiGeneratorTests {
         )
 
         let consumer = Task {
+            var caught: VersaillesError?
             do {
                 for try await _ in generator.generate(GenerationRequest(messages: [ChatMessage(role: .user, content: [.text("hi")])])) {}
+            } catch let error as VersaillesError {
+                caught = error
             } catch {
-                // Expected cancellation.
+                Issue.record("Expected VersaillesError, got \(error)")
             }
+            return caught
         }
 
         try? await Task.sleep(for: .milliseconds(30))
         consumer.cancel()
         await transport.waitForCancellation()
-        _ = await consumer.value
+        let caught = await consumer.value
 
+        // Swift's AsyncThrowingStream returns nil when the consumer task is cancelled mid-await,
+        // or surfaces .cancelled if the producer finishes throwing first.
+        #expect(caught == nil || caught == .cancelled)
         #expect(transport.cancelledStreamCount() == 1)
+    }
+
+    @Test func discardsSensitiveQueryFromBaseURL() throws {
+        let baseURL = try #require(URL(string: "https://generativelanguage.googleapis.com/v1beta?api_key=supersecretqueryvalue"))
+        let httpRequest = try GeminiGenerator.makeHTTPRequest(
+            for: RichGenerationRequest(base: GenerationRequest(messages: [ChatMessage(role: .user, content: [.text("hi")])])),
+            configuration: .init(baseURL: baseURL, model: "gemini-2.5-flash", apiKey: Secret("AIzaSyFakeKey123456789"))
+        )
+        #expect(httpRequest.url.absoluteString == "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:streamGenerateContent?alt=sse")
+        #expect(!httpRequest.url.absoluteString.contains("supersecretqueryvalue"))
+    }
+
+    @Test func scrubsOpaqueLiteralSecretFromMidStreamError() async {
+        let opaqueSecret = "plaingeminisecret123456"
+        let fixture = """
+        data: {"error":{"code":400,"message":"rejected: \(opaqueSecret) for this account"}}
+
+        """
+        let transport = ScriptedSSEHTTPTransport(steps: [.text(fixture)])
+        let generator = GeminiGenerator(
+            configuration: .init(model: "gemini-2.5-flash", apiKey: Secret(opaqueSecret)),
+            transport: transport
+        )
+
+        var caught: VersaillesError?
+        do {
+            for try await _ in generator.generate(GenerationRequest(messages: [ChatMessage(role: .user, content: [.text("hi")])])) {}
+        } catch let error as VersaillesError {
+            caught = error
+        } catch {
+            Issue.record("Expected VersaillesError, got \(error)")
+        }
+
+        guard case let .http(status, preview) = caught else {
+            Issue.record("Expected VersaillesError.http, got \(String(describing: caught))")
+            return
+        }
+        #expect(status == 400)
+        #expect(!preview.contains(opaqueSecret))
+        #expect(preview.contains("<redacted>"))
+    }
+
+    @Test func failsWhen200ResponseIsNotSSE() async {
+        let transport = ScriptedSSEHTTPTransport(steps: [.text("{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"hi\"}]}}]}\n")])
+        let generator = GeminiGenerator(
+            configuration: .init(model: "gemini-2.5-flash"),
+            transport: transport
+        )
+
+        var sawFinished = false
+        var caught: VersaillesError?
+        do {
+            for try await event in generator.generate(GenerationRequest(messages: [ChatMessage(role: .user, content: [.text("hi")])])) {
+                if case .finished = event { sawFinished = true }
+            }
+        } catch let error as VersaillesError {
+            caught = error
+        } catch {
+            Issue.record("Expected VersaillesError, got \(error)")
+        }
+
+        #expect(!sawFinished)
+        guard case .decoding = caught else {
+            Issue.record("Expected VersaillesError.decoding, got \(String(describing: caught))")
+            return
+        }
+    }
+
+    @Test func rejectsInvalidModelPathSegments() {
+        let invalidModels = [
+            "",
+            "   ",
+            "models/",
+            "../evil?alt=plain#frag",
+            ".",
+            "..",
+            "a/b",
+            "models/foo bar",
+            "gemini..flash",
+            "gemini\\flash",
+        ]
+
+        for model in invalidModels {
+            do {
+                _ = try GeminiGenerator.makeHTTPRequest(
+                    for: RichGenerationRequest(base: GenerationRequest(messages: [ChatMessage(role: .user, content: [.text("hi")])])),
+                    configuration: .init(model: model)
+                )
+                Issue.record("Expected invalidInput for model '\(model)'")
+            } catch let error as VersaillesError {
+                guard case .invalidInput = error else {
+                    Issue.record("Expected invalidInput for model '\(model)', got \(error)")
+                    return
+                }
+            } catch {
+                Issue.record("Expected VersaillesError for model '\(model)', got \(error)")
+            }
+        }
     }
 }
