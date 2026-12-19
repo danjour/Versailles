@@ -5,19 +5,48 @@ on:
   pull_request:
 
 jobs:
-  build-macos:
-    name: swift build (macOS)
+  macos:
+    name: macOS build and tests
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Check portable imports
+        run: ./scripts/check-portable.sh
       - name: Build
-        run: swift build
+        run: swift build -Xswiftc -warnings-as-errors
+      # Tests tagged .requiresTCC / .requiresAqua are skipped, not failed, on the
+      # CI runner: they carry .enabled(if:) guards (missing TCC grant / non-Aqua
+      # session) and are also excluded by name below. Run them locally via
+      # VersaillesTestHost in an Aqua session (docs/arquitetura/testhost.md).
+      - name: Test
+        run: |
+          swift test -Xswiftc -warnings-as-errors \
+            --skip 'DobraPanelTests' \
+            --skip 'screenCaptureKitListsDisplaysInGlobalPoints' \
+            --skip 'screenCaptureKitCapturesOneJPEGFrameWithinPixelBudget' \
+            --skip 'screenCaptureKitStreamsFirstFrameThenHonorsCancellation' \
+            --skip 'accessibilityReaderSnapshotsFrontmostApplicationWithStructuralInvariants' \
+            --skip 'accessibilityReaderRecordsSnapshotLatencyMeasurements' \
+            --skip 'accessibilityReaderHitTestsTopLeftGlobalPoints' \
+            --skip 'accessibilityReaderValidatesActionsAndMissingElementsBeforePerformingEffects' \
+            --skip 'eventTapStartsAndStopsWhenInputMonitoringGranted' \
+            --skip 'droppingDriverWhileMonitoringDoesNotLeak'
 
-  build-linux-portable:
-    name: swift build portable targets (Linux)
+  linux-portable:
+    name: Linux portable build and tests
     runs-on: ubuntu-latest
-    container: swift:6.0
+    container: swift:6.4
     steps:
       - uses: actions/checkout@v4
+      - name: Check portable imports
+        run: ./scripts/check-portable.sh
       - name: Build portable targets
-        run: swift build --target VersaillesCore --target VersaillesProviders --target VersaillesPlatform --target versailles-mcp
+        run: |
+          swift build --target VersaillesCore
+          swift build --target VersaillesProviders
+          swift build --target VersaillesPlatform
+          swift build --target VersaillesRuntime
+          swift build --target VersaillesTestSupport
+          swift build --target versailles-mcp
+      - name: Test portable targets
+        run: swift test
