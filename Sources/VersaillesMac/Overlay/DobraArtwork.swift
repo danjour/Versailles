@@ -1,0 +1,146 @@
+import SwiftUI
+
+extension Color {
+    init(dobra rgb: Int) {
+        self.init(.sRGB, red: Double(rgb >> 16 & 255) / 255,
+                  green: Double(rgb >> 8 & 255) / 255, blue: Double(rgb & 255) / 255)
+    }
+
+    static let reflection = Color(dobra: 0x65f3ff)
+    static let action = Color(dobra: 0xa9edff)
+}
+
+private let prism = LinearGradient(
+    colors: [.white, Color(dobra: 0x9eeaff), Color(dobra: 0x3abfff), Color(dobra: 0x1162ff),
+             Color(dobra: 0x1925c4), Color(dobra: 0xa185ff), .white],
+    startPoint: .topLeading, endPoint: .bottomTrailing
+)
+
+struct DobraPointer: View {
+    var body: some View {
+        let arrow = Path { p in
+            p.move(to: CGPoint(x: 2, y: 4))
+            p.addQuadCurve(to: CGPoint(x: 5, y: 2), control: CGPoint(x: 1, y: 0))
+            p.addLine(to: CGPoint(x: 29, y: 18))
+            p.addQuadCurve(to: CGPoint(x: 28, y: 22), control: CGPoint(x: 32, y: 21))
+            p.addLine(to: CGPoint(x: 17, y: 23))
+            p.addLine(to: CGPoint(x: 11, y: 34))
+            p.addQuadCurve(to: CGPoint(x: 8, y: 33), control: CGPoint(x: 9, y: 37))
+            p.closeSubpath()
+        }
+        arrow.fill(prism)
+            .overlay(arrow.stroke(.white, lineWidth: 2.5))
+            .frame(width: 32, height: 38)
+            .shadow(color: .black.opacity(0.46), radius: 3, y: 2)
+    }
+}
+
+struct DobraRibbon: View {
+    var showTip = true
+
+    var body: some View {
+        let tail = Path { p in
+            p.move(to: CGPoint(x: 144, y: 305))
+            p.addCurve(to: CGPoint(x: 266, y: 70), control1: CGPoint(x: 179, y: 246), control2: CGPoint(x: 237, y: 121))
+            p.addCurve(to: CGPoint(x: 346, y: 44), control1: CGPoint(x: 284, y: 38), control2: CGPoint(x: 317, y: 30))
+            p.addCurve(to: CGPoint(x: 367, y: 124), control1: CGPoint(x: 378, y: 60), control2: CGPoint(x: 382, y: 91))
+            p.addLine(to: CGPoint(x: 265, y: 324))
+            p.addCurve(to: CGPoint(x: 144, y: 305), control1: CGPoint(x: 238, y: 378), control2: CGPoint(x: 164, y: 373))
+        }
+        let tip = Path { p in
+            p.move(to: CGPoint(x: 27, y: 89))
+            p.addCurve(to: CGPoint(x: 70, y: 51), control1: CGPoint(x: 19, y: 57), control2: CGPoint(x: 40, y: 39))
+            p.addLine(to: CGPoint(x: 200, y: 111))
+            p.addQuadCurve(to: CGPoint(x: 203, y: 149), control: CGPoint(x: 237, y: 128))
+            p.addLine(to: CGPoint(x: 179, y: 163))
+            p.addQuadCurve(to: CGPoint(x: 176, y: 193), control: CGPoint(x: 166, y: 171))
+            p.addLine(to: CGPoint(x: 229, y: 290))
+            p.addQuadCurve(to: CGPoint(x: 265, y: 324), control: CGPoint(x: 247, y: 326))
+            p.addCurve(to: CGPoint(x: 140, y: 325), control1: CGPoint(x: 243, y: 376), control2: CGPoint(x: 168, y: 376))
+            p.addLine(to: CGPoint(x: 109, y: 263))
+            p.addQuadCurve(to: CGPoint(x: 90, y: 259), control: CGPoint(x: 102, y: 249))
+            p.addQuadCurve(to: CGPoint(x: 66, y: 247), control: CGPoint(x: 73, y: 274))
+            p.closeSubpath()
+        }
+        let rim = LinearGradient(colors: [.white, .reflection, Color(dobra: 0x669cff), .white],
+                                 startPoint: .topLeading, endPoint: .bottomTrailing)
+        ZStack {
+            tail.fill(prism)
+            tail.stroke(rim, lineWidth: 10)
+            Path { p in
+                p.move(to: CGPoint(x: 240, y: 237))
+                p.addCurve(to: CGPoint(x: 357, y: 56), control1: CGPoint(x: 283, y: 134), control2: CGPoint(x: 314, y: 25))
+            }.stroke(.white.opacity(0.92), lineWidth: 9)
+            tip.fill(LinearGradient(colors: [.white, .reflection, Color(dobra: 0x309fff),
+                                             Color(dobra: 0x305bff), .action],
+                                    startPoint: .top, endPoint: .bottom))
+                .overlay(tip.fill(RadialGradient(colors: [.white, .white.opacity(0.55), .clear],
+                                                 center: UnitPoint(x: 0.2, y: 0.1), startRadius: 5, endRadius: 158)))
+                .overlay(tip.stroke(rim, lineWidth: 10))
+                .opacity(showTip ? 1 : 0)
+        }
+        .frame(width: 400, height: 400)
+        .scaleEffect(0.08)
+        .frame(width: 32, height: 32)
+    }
+}
+
+/// Smooth union of the menu edge and the drop. A pinched neck can produce two disjoint lobes.
+struct GlassDrop: View {
+    let time: Double
+
+    var body: some View {
+        Canvas { context, size in
+            let y = -23 + 75 * DobraMotion.ease(time / 0.47)
+                + 12 * DobraMotion.spring(time - 0.34, response: 0.46, damping: 0.81)
+            let radius = 18 + 10 * DobraMotion.ease(time / 0.325)
+            let neck = 35 * (1 - DobraMotion.ease((time - 0.285) / 0.145))
+            let release = min(1, max(0, (time - 0.31) / 0.18))
+            let path = Self.outline(center: CGPoint(x: size.width / 2, y: y), radius: radius, neck: neck)
+            let top = CGPoint(x: 0, y: max(0, y - radius))
+            let base = CGPoint(x: 0, y: max(1, y + radius))
+            context.fill(path, with: .linearGradient(Gradient(stops: [
+                .init(color: Color(dobra: 0x06070c), location: 0),
+                .init(color: Color(dobra: 0x12265e).opacity(0.9), location: 0.4),
+                .init(color: Color(dobra: 0x2559b1).opacity(0.68), location: 0.72),
+                .init(color: Color(dobra: 0x84eeff).opacity(0.88), location: 0.91),
+                .init(color: .white, location: 1)
+            ]), startPoint: top, endPoint: base))
+            context.opacity = release
+            context.fill(path, with: .linearGradient(Gradient(colors: [Color(dobra: 0x233866),
+                Color(dobra: 0x070e25), Color(dobra: 0x171d43)]), startPoint: top, endPoint: base))
+            context.opacity = 1
+            context.stroke(path, with: .linearGradient(Gradient(colors: [.clear, .action,
+                Color(dobra: 0x85acff), .white]), startPoint: .zero, endPoint: base), lineWidth: 1.35)
+            context.opacity = 0.54 * (1 - release)
+            context.fill(path, with: .radialGradient(Gradient(colors: [.white, .clear]),
+                         center: CGPoint(x: size.width / 2 - 15, y: y - 5), startRadius: 0, endRadius: 17))
+        }
+        .frame(width: 180, height: 116)
+    }
+
+    nonisolated static func outline(center: CGPoint, radius: CGFloat, neck: CGFloat) -> Path {
+        var path = Path()
+        var edge = [CGPoint]()
+        func closeLobe() {
+            guard !edge.isEmpty else { return }
+            path.addLines(edge)
+            for point in edge.reversed() {
+                path.addLine(to: CGPoint(x: 2 * center.x - point.x, y: point.y))
+            }
+            path.closeSubpath()
+            edge.removeAll(keepingCapacity: true)
+        }
+        for y in stride(from: 0.0, to: 112, by: 0.32) {
+            let r = radius + (y < neck ? pow(sqrt(neck) - sqrt(y), 2) : 0)
+            let squared = r * r - (y - center.y) * (y - center.y)
+            if squared > 0 {
+                edge.append(CGPoint(x: center.x - sqrt(squared), y: y))
+            } else {
+                closeLobe()
+            }
+        }
+        closeLobe()
+        return path
+    }
+}

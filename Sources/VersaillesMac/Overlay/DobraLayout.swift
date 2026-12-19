@@ -1,0 +1,130 @@
+import Foundation
+import VersaillesCore
+
+extension AgentState {
+    package var dobraTitle: String {
+        switch self {
+        case .idle: "Em espera"
+        case .listening: "Ouvindo"
+        case .thinking: "Pensando"
+        case .acting: "Agindo"
+        case .awaitingConfirmation: "Confirmação"
+        case .interrupted: "Interrompido"
+        case .error: "Erro"
+        }
+    }
+
+    var pillWidth: CGFloat {
+        switch self {
+        case .idle: 162
+        case .listening: 230
+        case .thinking: 190
+        case .acting: 168
+        case .awaitingConfirmation: 438
+        case .interrupted: 220
+        case .error: 232
+        }
+    }
+}
+
+struct DobraLayout {
+    let anchor: CGPoint
+    let availableWidth: CGFloat
+
+    init(screen: CGRect, topInset: CGFloat, menuHeight: CGFloat, left: CGRect?, right: CGRect?) {
+        let middle: CGFloat
+        if let left, let right, left.maxX < right.minX {
+            middle = (left.maxX + right.minX) / 2
+        } else {
+            middle = screen.midX
+        }
+        anchor = CGPoint(x: middle, y: screen.maxY - (topInset > 0 ? topInset : menuHeight))
+        availableWidth = 2 * min(middle - screen.minX, screen.maxX - middle) - 16
+    }
+
+    // AppKit's origin is the bottom left of the primary display, even on other screens.
+    static func convert(_ rect: Rect, primaryTop: CGFloat) -> CGRect? {
+        guard rect.minX.isFinite, rect.minY.isFinite, rect.maxX.isFinite, rect.maxY.isFinite,
+              rect.size.width > 0, rect.size.height > 0 else { return nil }
+        return CGRect(x: rect.minX, y: primaryTop - rect.maxY,
+                      width: rect.size.width, height: rect.size.height)
+    }
+
+    func panelFrame(width: CGFloat, height: CGFloat) -> CGRect {
+        CGRect(x: anchor.x - width / 2, y: anchor.y - height, width: width, height: height)
+    }
+
+    func controlsFrame(pillWidth: CGFloat, controlsWidth: CGFloat, centerY: CGFloat) -> CGRect {
+        CGRect(x: anchor.x + pillWidth / 2 - 10 - controlsWidth, y: anchor.y - centerY - 18,
+               width: controlsWidth, height: 36)
+    }
+}
+
+struct DobraMotion {
+    let start: TimeInterval
+    let fromWidth: CGFloat
+    let toWidth: CGFloat
+    let opening: Bool
+    let closing: Bool
+    let reduced: Bool
+    var duration: TimeInterval { reduced ? 0.16 : closing ? 0.657 : opening ? 0.85 : 0.38 }
+
+    // Resume from the visible drop when a new state or a dismissal interrupts the pull.
+    static func transition(from previous: Self?, at now: Double, width: CGFloat,
+                           closing: Bool, reduced: Bool) -> Self {
+        let frame = previous?.frame(at: now)
+        let drop = reduced ? nil : frame?.dropTime
+        let opening = !closing && (previous == nil || drop != nil)
+        let elapsed = drop.map { closing ? 0.265 + (0.49 - $0) / 1.25 : $0 } ?? 0
+        return Self(start: now - elapsed, fromWidth: opening ? 56 : frame?.width ?? 56,
+                    toWidth: closing ? 56 : width, opening: opening, closing: closing, reduced: reduced)
+    }
+
+    struct Frame {
+        var width: CGFloat
+        var dropTime: Double?
+        var opacity: Double
+        var contentOpacity: Double
+    }
+
+    static func ease(_ value: Double) -> Double {
+        let t = min(1, max(0, value))
+        return t * t * (3 - 2 * t)
+    }
+
+    static func spring(_ seconds: Double, response: Double, damping: Double) -> Double {
+        let t = max(0, seconds) * 2 * .pi / response
+        let f = sqrt(1 - damping * damping)
+        return 1 - exp(-damping * t) * (cos(f * t) + damping / f * sin(f * t))
+    }
+
+    func frame(at now: TimeInterval) -> Frame {
+        let t = max(0, now - start)
+        if reduced {
+            let fade = Self.ease(t / 0.16)
+            return Frame(width: closing ? fromWidth : toWidth, dropTime: nil,
+                         opacity: closing ? 1 - fade : fade, contentOpacity: 1)
+        }
+        let drop = closing ? 0.49 - max(0, t - 0.265) * 1.25 : opening ? t : 0.49
+        let age = opening ? t - 0.46 : t
+        let progress = t >= duration ? 1 : Self.spring(age, response: opening ? 0.38 : 0.32,
+                                                        damping: opening ? 0.78 : 0.84)
+        let width = fromWidth + (toWidth - fromWidth) * progress
+        return Frame(width: max(56, width), dropTime: drop < 0.49 ? max(0, drop) : nil,
+                     opacity: Self.ease((drop - 0.403) / 0.086),
+                     contentOpacity: closing ? 1 - Self.ease(t / 0.12) : Self.ease(age / 0.16))
+    }
+}
+
+struct VoiceMeter {
+    static func normalized(_ rms: Float) -> Double {
+        rms.isFinite ? Double(min(1, max(0, rms))) : 0
+    }
+
+    static func height(bar: Int, level: Double, time: Double, reduced: Bool) -> Double {
+        if reduced { return bar.isMultiple(of: 2) ? 16 : 7 }
+        let i = Double(bar), t = time * 10
+        let gain = 0.55 + 0.26 * sin(i * 0.85 + t) + 0.19 * cos(i * 2.2 - t * 1.54)
+        return 28 * (0.12 + 0.88 * level * gain)
+    }
+}

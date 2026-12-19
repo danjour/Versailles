@@ -1,0 +1,249 @@
+import AppKit
+import SwiftUI
+import VersaillesCore
+import VersaillesPlatform
+
+/// A nonactivating Dobra HUD. Pass AudioInput.level to drive the listening meter.
+@MainActor
+public final class NotchOverlay: Overlay {
+    private let pill = OverlayPanel()
+    private let buttons = OverlayPanel(interactive: true)
+    private let target = OverlayPanel()
+    private let pointer = OverlayPanel()
+    private let gate = ConfirmationGate()
+    private let signals = PillSignals()
+    private let reduceMotion: @MainActor () -> Bool
+    private let onStop: (@MainActor () -> Void)?
+    private let onRetry: (@MainActor () -> Void)?
+    private var audio: Task<Void, Never>?
+    private var transition: Task<Void, Never>?
+    private var flight: Task<Void, Never>?
+    private var motion: DobraMotion?
+    private var lastAnchor: CGPoint?
+    private var state = AgentState.idle
+    private var detail: String?
+    private var controls = PillControls.none
+    private var presentedToken: UUID?
+    private var observers: [Task<Void, Never>] = []
+
+    public convenience init(audioLevels: AsyncStream<Float>? = nil,
+                            onStop: (@MainActor () -> Void)? = nil, onRetry: (@MainActor () -> Void)? = nil) {
+        self.init(audioLevels: audioLevels, onStop: onStop, onRetry: onRetry,
+                  reduceMotion: { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion })
+    }
+
+    init(audioLevels: AsyncStream<Float>? = nil,
+         onStop: (@MainActor () -> Void)? = nil, onRetry: (@MainActor () -> Void)? = nil,
+         reduceMotion: @escaping @MainActor () -> Bool) {
+        self.reduceMotion = reduceMotion
+        self.onStop = onStop
+        self.onRetry = onRetry
+        if let audioLevels {
+            audio = Task { [weak self] in
+                for await level in audioLevels { self?.updateAudioLevel(level) }
+            }
+        }
+        observe(.default, NSApplication.didChangeScreenParametersNotification)
+        observe(NSWorkspace.shared.notificationCenter, NSWorkspace.accessibilityDisplayOptionsDidChangeNotification)
+        observe(NSWorkspace.shared.notificationCenter, NSWorkspace.didActivateApplicationNotification)
+    }
+
+    deinit {
+        audio?.cancel()
+        transition?.cancel()
+        flight?.cancel()
+        for task in observers { task.cancel() }
+        Task { @MainActor [pill, buttons, target, pointer] in
+            for panel in [pill, buttons, target, pointer] { panel.dismiss() }
+        }
+    }
+
+    private func observe(_ center: NotificationCenter, _ name: Notification.Name) {
+        let changes = center.notifications(named: name).map { _ in () }
+        observers.append(Task { [weak self] in
+            for await _ in changes {
+                guard let self else { return }
+                if name == NSWorkspace.didActivateApplicationNotification {
+                    if self.lastAnchor == DobraLayout.current?.anchor { continue }
+                } else {
+                    self.clearMarks()
+                }
+                if let motion = self.motion, !motion.closing {
+                    self.render()
+                }
+            }
+        })
+    }
+
+    /// Accepts an individual normalized RMS sample, including from a simulated source.
+    public func updateAudioLevel(_ level: Float) {
+        guard state == .listening, motion?.closing == false else { return }
+        let normalized = VoiceMeter.normalized(level)
+        if signals.level != normalized { signals.level = normalized }
+    }
+
+    /// Ignores .awaitingConfirmation. Only requestConfirmation(_:) can present a prompt.
+    public func show(state: AgentState, detail: String?) async {
+        let controls: PillControls
+        switch state {
+        case .listening, .thinking, .acting: controls = .stop
+        case .error: controls = onRetry == nil ? .dismiss : .retry
+        case .interrupted: controls = .dismiss
+        case .idle: controls = .none
+        case .awaitingConfirmation: return
+        }
+        let detail = detail.map(Redactor.redact)
+        if state != .acting { clearMarks() }
+        if presentedToken == nil, motion?.closing == false, self.state == state, self.detail == detail { return }
+        gate.cancel()
+        presentedToken = nil
+        let alreadyListening = self.state == .listening && motion?.closing == false
+        if state == .listening && !alreadyListening { signals.level = 0 }
+        self.state = state
+        self.detail = detail
+        self.controls = controls
+        render()
+    }
+
+    public func requestConfirmation(_ request: ConfirmationRequest) async -> Bool {
+        var presentation: UUID?
+        let result = await gate.ask(request) { token in
+            presentation = token
+            presentedToken = token
+            clearMarks()
+            state = .awaitingConfirmation
+            detail = nil
+            controls = .confirmation(Redactor.redact(request.summary))
+            render()
+        }
+        if let presentation, presentation == presentedToken {
+            presentedToken = nil
+            dismiss()
+        }
+        return result
+    }
+
+    public func hide() async {
+        gate.cancel()
+        presentedToken = nil
+        dismiss()
+    }
+
+    private func dismiss() {
+        clearMarks()
+        guard let motion, !motion.closing else { return }
+        render(closing: true)
+    }
+
+    private func render(closing: Bool = false) {
+        transition?.cancel()
+        buttons.dismiss()
+        guard let layout = DobraLayout.current, layout.availableWidth >= 320 else {
+            gate.cancel()
+            pill.dismiss()
+            motion = nil
+            return
+        }
+        let now = CACurrentMediaTime()
+        lastAnchor = layout.anchor
+        var desired = detail == nil ? state.pillWidth : max(state.pillWidth, 350)
+        if case .confirmation(let summary) = controls {
+            let font = NSFont.systemFont(ofSize: 15, weight: .semibold)
+            let labelWidth = (summary as NSString).size(withAttributes: [.font: font]).width
+            desired = min(640, max(desired, ceil(labelWidth) + 288))
+        }
+        let width = min(layout.availableWidth, desired)
+        let next = DobraMotion.transition(from: motion, at: now, width: width, closing: closing,
+                                          reduced: reduceMotion())
+        motion = next
+        signals.settled = false
+        let view = DobraPill(state: state, detail: detail, controls: controls, motion: next, signals: signals)
+        pill.display(view, in: layout.panelFrame(width: max(width, next.fromWidth) + 96, height: 148))
+        // Protect against an accidental click even on a short morph or a reduced-motion fade.
+        let safeToClick = ContinuousClock.now + .milliseconds(850)
+        transition = Task { [weak self] in
+            let remaining = next.start + next.duration - CACurrentMediaTime()
+            do { try await Task.sleep(for: .seconds(max(0, remaining))) } catch { return }
+            guard let self, !Task.isCancelled else { return }
+            self.signals.settled = true
+            if closing {
+                self.pill.dismiss()
+                self.motion = nil
+                self.controls = .none
+                self.detail = nil
+            } else {
+                if let token = self.presentedToken {
+                    do { try await Task.sleep(until: safeToClick, clock: .continuous) } catch { return }
+                    guard !Task.isCancelled, self.gate.token == token else { return }
+                }
+                self.installButtons(layout: layout, width: width)
+            }
+        }
+    }
+
+    private func installButtons(layout: DobraLayout, width: CGFloat) {
+        guard controls.width > 0 else { return }
+        let token = presentedToken
+        let frame = layout.controlsFrame(pillWidth: width, controlsWidth: token == nil ? controls.width : width - 68,
+                                         centerY: 64)
+        let view = DobraButtons(controls: controls) { [weak self] accepted in
+            guard let self else { return }
+            if let token {
+                self.gate.answer(accepted, token: token)
+            } else if accepted {
+                self.onRetry?()
+            } else if let stop = self.onStop {
+                stop()
+            } else {
+                self.dismiss()
+            }
+        }
+        buttons.display(view, in: frame)
+    }
+
+    public func highlight(_ rect: Rect, style: HighlightStyle) async {
+        target.dismiss()
+        guard let top = NSScreen.screens.first?.frame.maxY,
+              let frame = DobraLayout.convert(rect, primaryTop: top) else { return }
+        let desktop = NSScreen.screens.reduce(CGRect.null) { $0.union($1.frame) }
+        let visible = desktop.intersection(frame)
+        guard !visible.isNull, !visible.isEmpty else { return }
+        target.display(TargetMark(style: style, reduced: reduceMotion()), in: visible.insetBy(dx: -8, dy: -8))
+    }
+
+    public func showPointerIntent(at point: Point) async {
+        flight?.cancel()
+        pointer.dismiss()
+        signals.pointing = false
+        guard let top = NSScreen.screens.first?.frame.maxY else { return }
+        let end = CGPoint(x: point.x, y: top - point.y)
+        guard point.x.isFinite, point.y.isFinite, NSScreen.screens.contains(where: { $0.frame.contains(end) })
+        else { return }
+        var start = end
+        if state == .acting, pill.isVisible, !reduceMotion() {
+            start = CGPoint(x: pill.frame.midX - (motion?.toWidth ?? 0) / 2 + 18, y: pill.frame.maxY - 52)
+        }
+        signals.pointing = true
+        let frame = CGRect(x: start.x - 10, y: start.y - 44, width: 48, height: 54)
+        pointer.display(DobraPointer(), in: frame)
+        guard start != end else { return }
+        flight = Task { [weak self] in
+            let began = CACurrentMediaTime()
+            while !Task.isCancelled {
+                let t = DobraMotion.ease((CACurrentMediaTime() - began) / 1.13)
+                let arc = sin(.pi * t)
+                self?.pointer.setFrameOrigin(CGPoint(x: frame.minX + (end.x - start.x) * t + 55 * arc,
+                                                     y: frame.minY + (end.y - start.y) * t + 25 * arc))
+                if t >= 1 { break }
+                try? await Task.sleep(for: .milliseconds(16))
+            }
+        }
+    }
+
+    private func clearMarks() {
+        flight?.cancel()
+        signals.pointing = false
+        target.dismiss()
+        pointer.dismiss()
+    }
+}
