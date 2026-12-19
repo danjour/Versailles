@@ -252,3 +252,11 @@
 {"text": "abre o", "locale": "pt-BR", "addressed": true, "stop": false, "route": "ignore", "expected": null, "context": {"sessionOpen": true}}
 {"text": "Versailles, rola", "locale": "pt-BR", "addressed": true, "stop": false, "route": "ignore", "expected": null}
 {"text": "Versailles,", "locale": "pt-BR", "addressed": true, "stop": false, "route": "ignore", "expected": null}
+{"text": "por favor para", "locale": "pt-BR", "addressed": true, "stop": true, "route": "local", "expected": []}
+{"text": "pode parar por favor", "locale": "pt-BR", "addressed": true, "stop": true, "route": "local", "expected": []}
+{"text": "please stop", "locale": "en", "addressed": true, "stop": true, "route": "local", "expected": []}
+{"text": "pode parar", "locale": "pt-BR", "addressed": true, "stop": true, "route": "local", "expected": []}
+{"text": "não faz isso", "locale": "pt-BR", "addressed": true, "stop": true, "route": "local", "expected": []}
+{"text": "para mim abre o Safari", "locale": "pt-BR", "addressed": true, "stop": false, "route": "local", "expected": ["open \"Safari\""], "context": {"sessionOpen": true}}
+{"text": "para o café fica longe?", "locale": "pt-BR", "addressed": false, "stop": false, "route": "ignore", "expected": null}
+{"text": "para onde vai esse ônibus?", "locale": "pt-BR", "addressed": false, "stop": false, "route": "ignore", "expected": null}

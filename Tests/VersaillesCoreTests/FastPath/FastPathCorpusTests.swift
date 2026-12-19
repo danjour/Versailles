@@ -98,9 +98,9 @@ private func canonicalizeExpected(_ line: String) -> String {
     return result
 }
 
-@Test func fastPathCorpusMatchesAll254Cases() throws {
+@Test func fastPathCorpusMatchesAll262Cases() throws {
     let cases = try loadCorpus()
-    #expect(cases.count == 254, "corpus mudou: \(cases.count) casos (esperado 254)")
+    #expect(cases.count == 262, "corpus mudou: \(cases.count) casos (esperado 262)")
 
     let engine = FastPathEngine(config: .default)
     var failures: [String] = []
@@ -132,7 +132,18 @@ private func canonicalizeExpected(_ line: String) -> String {
         }
         let actual = decision.actionLines.map(canonicalizeExpected)
         let isVolumeDrift = legacyVolumeLine != nil
-        if !isVolumeDrift && actual != expected { problems.append("actions=\(actual) esperado=\(expected)") }
+        // F3: volume drift is asserted, never skipped silently: route must be
+        // local, actions empty, reason a volume reason, and the reconstructed
+        // legacy line must match the corpus expectation verbatim.
+        if isVolumeDrift {
+            if !decision.actions.isEmpty {
+                problems.append("volume drift com ações não vazias: \(actual)")
+            }
+            if let legacyVolumeLine, let expectedLine = c.expected?.first,
+               legacyVolumeLine != expectedLine {
+                problems.append("volume reconstruído=\(legacyVolumeLine) esperado=\(expectedLine)")
+            }
+        } else if actual != expected { problems.append("actions=\(actual) esperado=\(expected)") }
         if !problems.isEmpty {
             failures.append("#\(index + 1) \"\(c.text)\" [\(problems.joined(separator: "; "))]")
         }

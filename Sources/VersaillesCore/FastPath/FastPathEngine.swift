@@ -197,6 +197,11 @@ public struct FastPathEngine: Sendable {
         drop(prefix: ["agora"])
         drop(prefix: ["e"])
         drop(prefix: ["and"])
+        // "para mim abre o Safari": drop the benefactive preposition phrase.
+        if words.count >= 3, words[0] == "para",
+           ["mim", "ele", "ela", "voce", "nos", "eles", "elas", "ti"].contains(words[1]) {
+            words.removeFirst(2)
+        }
         // After lead-ins, "abrir/fechar" infinitives act as imperatives.
         if let first = words.first {
             switch first {

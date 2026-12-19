@@ -469,7 +469,10 @@ public struct CommandGrammar: Sendable {
         var best: (key: String, distance: Int)?
         for key in config.appAliases.keys where key.count >= 4 {
             let d = editDistance(object, key)
-            if d <= 3, best == nil || d < best!.distance { best = (key, d) }
+            if d <= 3 {
+                if let current = best, d >= current.distance { continue }
+                best = (key, d)
+            }
         }
         guard let best else { return nil }
         return config.appAliases[best.key]

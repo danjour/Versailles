@@ -72,6 +72,12 @@ public enum Addressing: Sendable {
             "por", "pode", "voce", "consegue", "rapido", "agora", "e", "please", "can", "now", "and"
         ]
         if leads.contains(first) { return true }
+        // "para mim abre o Safari": preposition + pronoun + imperative verb
+        // is a command in session (the stop guard already excludes it).
+        if first == "para", words.count >= 3 {
+            let pronouns: Set<String> = ["mim", "ele", "ela", "voce", "nos", "eles", "elas", "ti"]
+            if pronouns.contains(words[1]) { return true }
+        }
         let verbs: Set<String> = [
             "abre", "abra", "abrir", "open", "fecha", "fechar", "close", "rola", "desce", "sobe",
             "scroll", "scrowl", "clica", "clique", "click", "clik", "digita", "digite", "escreve",
