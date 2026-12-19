@@ -1,0 +1,521 @@
+import Foundation
+import Testing
+import VersaillesCore
+import VersaillesPlatform
+import VersaillesRuntime
+import VersaillesTestSupport
+
+private struct ExecutorHarness {
+    let input: FakeInputDriver
+    let apps: FakeApplicationController
+    let accessibility: FakeAccessibilityReader
+    let bus: EventBus
+    let executor: ActionExecutor
+
+    init(
+        snapshot: AccessibilitySnapshot? = nil,
+        runningApps: [AppRef] = [],
+        configuration: ActionExecutorConfiguration = ActionExecutorConfiguration(),
+        accessibilityOverride: (any AccessibilityReader)? = nil,
+        inputOverride: (any InputDriver)? = nil
+    ) {
+        self.input = FakeInputDriver()
+        self.apps = FakeApplicationController(runningApplications: runningApps)
+        self.accessibility = FakeAccessibilityReader(
+            snapshots: snapshot.map { [$0] } ?? [],
+            frontmost: snapshot?.app
+        )
+        self.bus = EventBus()
+        self.executor = ActionExecutor(
+            input: inputOverride ?? input,
+            applications: apps,
+            accessibility: accessibilityOverride ?? accessibility,
+            eventBus: bus,
+            configuration: configuration
+        )
+    }
+}
+
+private func makeSampleSnapshot() -> AccessibilitySnapshot {
+    let app = AppRef(bundleID: "com.apple.TextEdit", name: "TextEdit", pid: 42)
+    let pressable = ScreenElement(
+        id: ElementID(rawValue: "e1"),
+        role: .button,
+        rawRole: "AXButton",
+        title: "Save",
+        frame: Rect(x: 100, y: 200, width: 80, height: 30),
+        isEnabled: true,
+        actions: ["AXPress"]
+    )
+    let coordinateOnly = ScreenElement(
+        id: ElementID(rawValue: "e2"),
+        role: .group,
+        rawRole: "AXGroup",
+        title: "Canvas",
+        frame: Rect(x: 300, y: 400, width: 100, height: 60),
+        isEnabled: true,
+        actions: []
+    )
+    let textField = ScreenElement(
+        id: ElementID(rawValue: "e3"),
+        role: .textField,
+        rawRole: "AXTextField",
+        value: "previous text",
+        frame: Rect(x: 50, y: 60, width: 200, height: 24),
+        isEnabled: true,
+        isFocused: true,
+        actions: ["AXConfirm"]
+    )
+    let noFrame = ScreenElement(
+        id: ElementID(rawValue: "e4"),
+        role: .staticText,
+        rawRole: "AXStaticText",
+        title: "Offscreen",
+        frame: nil,
+        isEnabled: true,
+        actions: []
+    )
+    return AccessibilitySnapshot(
+        app: app,
+        windowTitle: "Document",
+        elements: [pressable, coordinateOnly, textField, noFrame],
+        capturedAt: Date(timeIntervalSince1970: 1_000),
+        focusedElement: ElementID(rawValue: "e3")
+    )
+}
+
+private func makeStep(_ action: Action, origin: ActionOrigin = .planner) -> ActionStep {
+    ActionStep(id: UUID(), action: action, origin: origin)
+}
+
+@Suite("ActionExecutor")
+struct ActionExecutorTests {
+    @Test func clickElementPrefersAXPressWhenAvailable() async {
+        let harness = ExecutorHarness(snapshot: makeSampleSnapshot())
+        let step = makeStep(.click(target: .element(ElementID(rawValue: "e1")), button: .left, count: 1))
+
+        let result = await harness.executor.executeStep(step)
+
+        #expect(result.outcome == .success)
+        #expect(result.usedAccessibilityAction == "AXPress")
+        #expect(harness.accessibility.recordedActions() == [
+            RecordedAccessibilityAction(kind: .perform, element: ElementID(rawValue: "e1"), value: "AXPress"),
+        ])
+        #expect(harness.input.recordedPrimitives().isEmpty)
+    }
+
+    @Test func clickElementFallsBackToCoordinateWhenAXPressMissing() async {
+        let harness = ExecutorHarness(snapshot: makeSampleSnapshot())
+        let step = makeStep(.click(target: .element(ElementID(rawValue: "e2")), button: .left, count: 1))
+
+        let result = await harness.executor.executeStep(step)
+
+        #expect(result.outcome == .success)
+        #expect(result.usedAccessibilityAction == nil)
+        #expect(harness.accessibility.recordedActions().isEmpty)
+        #expect(harness.input.recordedPrimitives() == [
+            .click(button: .left, at: Point(x: 350, y: 430), count: 1),
+        ])
+    }
+
+    @Test func clickElementFallsBackToCoordinateWhenAXPerformUnsupported() async {
+        let snapshot = makeSampleSnapshot()
+        let baseReader = FakeAccessibilityReader(snapshots: [snapshot], frontmost: snapshot.app)
+        let failing = ScriptedAccessibilityReader(
+            base: baseReader,
+            performError: .unsupported("AXPress disabled")
+        )
+        let harness = ExecutorHarness(snapshot: snapshot, accessibilityOverride: failing)
+        let step = makeStep(.click(target: .element(ElementID(rawValue: "e1")), button: .left, count: 1))
+
+        let result = await harness.executor.executeStep(step)
+
+        #expect(result.outcome == .success)
+        #expect(harness.input.recordedPrimitives() == [
+            .click(button: .left, at: Point(x: 140, y: 215), count: 1),
+        ])
+    }
+
+    @Test func rightOrDoubleClickSkipsAXPressAndUsesCoordinates() async {
+        let harness = ExecutorHarness(snapshot: makeSampleSnapshot())
+        let rightStep = makeStep(.click(target: .element(ElementID(rawValue: "e1")), button: .right, count: 1))
+        let doubleStep = makeStep(.click(target: .element(ElementID(rawValue: "e1")), button: .left, count: 2))
+
+        #expect(await harness.executor.execute(rightStep) == .success)
+        #expect(await harness.executor.execute(doubleStep) == .success)
+        #expect(harness.accessibility.recordedActions().isEmpty)
+        #expect(harness.input.recordedPrimitives() == [
+            .click(button: .right, at: Point(x: 140, y: 215), count: 1),
+            .click(button: .left, at: Point(x: 140, y: 215), count: 2),
+        ])
+    }
+
+    @Test func clickFocusedUsesFocusedElementFrame() async {
+        let harness = ExecutorHarness(snapshot: makeSampleSnapshot())
+        let step = makeStep(.click(target: .focused, button: .left, count: 1))
+
+        let result = await harness.executor.executeStep(step)
+
+        #expect(result.outcome == .success)
+        #expect(harness.input.recordedPrimitives() == [
+            .click(button: .left, at: Point(x: 150, y: 72), count: 1),
+        ])
+    }
+
+    @Test func clickElementWithoutFrameAndWithoutAXPressFailsCleanly() async {
+        let harness = ExecutorHarness(snapshot: makeSampleSnapshot())
+        let step = makeStep(.click(target: .element(ElementID(rawValue: "e4")), button: .left, count: 1))
+
+        let outcome = await harness.executor.execute(step)
+
+        if case let .failed(reason) = outcome {
+            #expect(reason.contains("e4"))
+        } else {
+            Issue.record("Expected failure for element without frame, got \(outcome)")
+        }
+    }
+
+    @Test func setValueCapturesPreviousValueAndIntegratesWithActionJournal() async {
+        let harness = ExecutorHarness(snapshot: makeSampleSnapshot())
+        let journal = ActionJournal()
+        let element = ElementID(rawValue: "e3")
+        let step = makeStep(.setValue(element, value: "updated"))
+
+        let result = await harness.executor.executeStep(step)
+        let entry = await journal.record(result)
+
+        #expect(result.outcome == .success)
+        #expect(result.effectApplied)
+        #expect(result.previousValue == "previous text")
+        #expect(entry.isUndoable)
+        #expect(entry.undoStrategy == .restoreValue(element))
+        #expect(await journal.undoAction(for: entry.id) == .setValue(element, value: "previous text"))
+        #expect(!entry.redactedSummary.contains("updated"))
+        #expect(!entry.redactedSummary.contains("previous text"))
+        #expect(harness.accessibility.recordedActions() == [
+            RecordedAccessibilityAction(kind: .setValue, element: element, value: "updated"),
+        ])
+    }
+
+    @Test func typeTextIntoElementFocusesThenTypes() async {
+        let harness = ExecutorHarness(snapshot: makeSampleSnapshot())
+        let step = makeStep(.typeText(text: "Olá, Versailles", into: .element(ElementID(rawValue: "e3"))))
+
+        let result = await harness.executor.executeStep(step)
+
+        #expect(result.outcome == .success)
+        #expect(harness.accessibility.recordedActions() == [
+            RecordedAccessibilityAction(kind: .focus, element: ElementID(rawValue: "e3")),
+        ])
+        #expect(harness.input.recordedPrimitives() == [
+            .typeText("Olá, Versailles"),
+        ])
+    }
+
+    @Test func typeTextFallsBackToClickWhenFocusFails() async {
+        let snapshot = makeSampleSnapshot()
+        let baseReader = FakeAccessibilityReader(snapshots: [snapshot], frontmost: snapshot.app)
+        let failing = ScriptedAccessibilityReader(
+            base: baseReader,
+            focusError: .unsupported("focus unsupported")
+        )
+        let harness = ExecutorHarness(snapshot: snapshot, accessibilityOverride: failing)
+        let step = makeStep(.typeText(text: "abc", into: .element(ElementID(rawValue: "e3"))))
+
+        #expect(await harness.executor.execute(step) == .success)
+        #expect(harness.input.recordedPrimitives() == [
+            .click(button: .left, at: Point(x: 150, y: 72), count: 1),
+            .typeText("abc"),
+        ])
+    }
+
+    @Test func scrollResolvesElementCenter() async {
+        let harness = ExecutorHarness(snapshot: makeSampleSnapshot())
+        let step = makeStep(.scroll(target: .element(ElementID(rawValue: "e2")), dx: 10, dy: -240))
+
+        #expect(await harness.executor.execute(step) == .success)
+        #expect(harness.input.recordedPrimitives() == [
+            .scroll(at: Point(x: 350, y: 430), dx: 10, dy: -240),
+        ])
+    }
+
+    @Test func dragReleasesMouseButtonOnMidDragFailure() async {
+        let baseInput = FakeInputDriver()
+        let scripted = ScriptedInputDriver(
+            base: baseInput,
+            failAtCallIndex: 2 // fail during moveMouse(to:) after mouseDown
+        )
+        let harness = ExecutorHarness(inputOverride: scripted)
+        let step = makeStep(.drag(from: Point(x: 10, y: 20), to: Point(x: 200, y: 300)))
+
+        let outcome = await harness.executor.execute(step)
+        guard case .failed = outcome else {
+            Issue.record("Expected failure during drag, got \(outcome)")
+            return
+        }
+
+        let primitives = scripted.recordedPrimitives()
+        #expect(primitives.first == .moveMouse(to: Point(x: 10, y: 20)))
+        #expect(primitives.contains(.mouseDown(button: .left, at: Point(x: 10, y: 20))))
+        #expect(primitives.last == .mouseUp(button: .left, at: Point(x: 200, y: 300)))
+    }
+
+    @Test func openApplicationOpenURLActivateAndPressDelegateCorrectly() async throws {
+        let existing = AppRef(bundleID: "com.apple.Safari", name: "Safari", pid: 77)
+        let harness = ExecutorHarness(runningApps: [existing])
+        let url = try #require(URL(string: "https://example.com"))
+        let combo = try KeyCombo(key: "t", modifiers: [.command])
+
+        let openResult = await harness.executor.executeStep(makeStep(.openApplication(name: "Safari")))
+        #expect(openResult.outcome == .success)
+        #expect(openResult.openedApplication == existing)
+        #expect(await harness.executor.execute(makeStep(.openURL(url))) == .success)
+        #expect(await harness.executor.execute(makeStep(.activate(existing))) == .success)
+        #expect(await harness.executor.execute(makeStep(.press(combo))) == .success)
+
+        #expect(harness.apps.recordedOpenedApplications() == ["Safari"])
+        #expect(harness.apps.recordedOpenedURLs() == [url])
+        #expect(harness.apps.recordedActivatedApplications() == [existing])
+        #expect(harness.input.recordedPrimitives() == [.press(combo)])
+    }
+
+    @Test func publishesProposedAndFinishedEvents() async {
+        let harness = ExecutorHarness()
+        let events = await harness.bus.subscribe()
+        let step = makeStep(.wait(milliseconds: 5))
+
+        let result = await harness.executor.executeStep(step)
+        #expect(result.outcome == .success)
+
+        var received: [AgentEvent] = []
+        for await event in events {
+            received.append(event)
+            if received.count == 2 { break }
+        }
+        #expect(received == [.stepProposed(step), .stepFinished(step, .success)])
+    }
+
+    @Test func taskCancellationInterruptsWaitImmediately() async {
+        let harness = ExecutorHarness()
+        let step = makeStep(.wait(milliseconds: 5_000))
+
+        let task = Task {
+            await harness.executor.executeStep(step)
+        }
+        try? await Task.sleep(for: .milliseconds(40))
+        task.cancel()
+
+        let result = await task.value
+        #expect(result.outcome == .cancelled)
+        #expect(result.duration < .seconds(2))
+    }
+
+    @Test func userMouseActivityInterruptsWaitAndPublishesEvent() async {
+        let harness = ExecutorHarness()
+        let events = await harness.bus.subscribe()
+        let step = makeStep(.wait(milliseconds: 5_000))
+
+        let task = Task {
+            await harness.executor.executeStep(step)
+        }
+        try? await Task.sleep(for: .milliseconds(40))
+        harness.input.simulateUserActivity(.mouseMoved)
+
+        let result = await task.value
+        #expect(result.outcome == .cancelled)
+        #expect(result.interruptSource == .userMouse)
+        #expect(result.duration < .seconds(2))
+
+        var received: [AgentEvent] = []
+        for await event in events {
+            received.append(event)
+            if received.count == 3 { break }
+        }
+        #expect(received == [
+            .stepProposed(step),
+            .interrupted(.userMouse),
+            .stepFinished(step, .cancelled),
+        ])
+    }
+
+    @Test func singleEscapeDoesNotInterruptButDoubleEscapeWithinOneSecondDoes() async {
+        let harness = ExecutorHarness()
+        let step = makeStep(.wait(milliseconds: 5_000))
+
+        let task = Task {
+            await harness.executor.executeStep(step)
+        }
+        try? await Task.sleep(for: .milliseconds(30))
+        let base = Date(timeIntervalSince1970: 10_000)
+        harness.input.simulateUserActivity(.escapePressed(base))
+        try? await Task.sleep(for: .milliseconds(80))
+        #expect(!task.isCancelled)
+
+        harness.input.simulateUserActivity(.escapePressed(base.addingTimeInterval(0.4)))
+        let result = await task.value
+        #expect(result.outcome == .cancelled)
+        #expect(result.interruptSource == .escapeKey)
+        #expect(result.duration < .seconds(2))
+    }
+
+    @Test func slowDoubleEscapeBeyondWindowDoesNotInterrupt() async {
+        let harness = ExecutorHarness()
+        let step = makeStep(.wait(milliseconds: 120))
+
+        let task = Task {
+            await harness.executor.executeStep(step)
+        }
+        try? await Task.sleep(for: .milliseconds(20))
+        let base = Date(timeIntervalSince1970: 20_000)
+        harness.input.simulateUserActivity(.escapePressed(base))
+        harness.input.simulateUserActivity(.escapePressed(base.addingTimeInterval(1.2)))
+
+        let result = await task.value
+        #expect(result.outcome == .success)
+        #expect(result.interruptSource == nil)
+    }
+
+    @Test func invalidActionFailsWithoutThrowingOrCrashing() async {
+        let harness = ExecutorHarness()
+        let step = makeStep(.wait(milliseconds: -10))
+
+        let outcome = await harness.executor.execute(step)
+        guard case .failed = outcome else {
+            Issue.record("Expected failure for invalid wait, got \(outcome)")
+            return
+        }
+    }
+
+    @Test func dragReleasesMouseButtonOnMidDragCancellationWithCancellationAwareDriver() async {
+        let baseInput = FakeInputDriver()
+        let scripted = ScriptedInputDriver(
+            base: baseInput,
+            checkCancellation: true,
+            cancelSleepAtCallIndex: 2, // moveMouse(to:) after mouseDown
+            cancelSleepDuration: .seconds(5)
+        )
+        let harness = ExecutorHarness(inputOverride: scripted)
+        let step = makeStep(.drag(from: Point(x: 10, y: 20), to: Point(x: 200, y: 300)))
+
+        let task = Task {
+            await harness.executor.executeStep(step)
+        }
+        try? await Task.sleep(for: .milliseconds(40))
+        task.cancel()
+
+        let result = await task.value
+        #expect(result.outcome == .cancelled)
+        let primitives = scripted.recordedPrimitives()
+        #expect(primitives.first == .moveMouse(to: Point(x: 10, y: 20)))
+        #expect(primitives.contains(.mouseDown(button: .left, at: Point(x: 10, y: 20))))
+        #expect(primitives.last == .mouseUp(button: .left, at: Point(x: 200, y: 300)))
+    }
+
+    @Test func doubleEscapeAcrossConsecutiveStepsInterruptsSecondStep() async {
+        let harness = ExecutorHarness()
+        let base = Date(timeIntervalSince1970: 30_000)
+
+        let step1Task = Task {
+            await harness.executor.executeStep(makeStep(.wait(milliseconds: 120)))
+        }
+        try? await Task.sleep(for: .milliseconds(20))
+        harness.input.simulateUserActivity(.escapePressed(base))
+        let result1 = await step1Task.value
+        #expect(result1.outcome == .success)
+        #expect(result1.interruptSource == nil)
+
+        let step2Task = Task {
+            await harness.executor.executeStep(makeStep(.wait(milliseconds: 5_000)))
+        }
+        try? await Task.sleep(for: .milliseconds(20))
+        harness.input.simulateUserActivity(.escapePressed(base.addingTimeInterval(0.4)))
+        let result2 = await step2Task.value
+        #expect(result2.outcome == .cancelled)
+        #expect(result2.interruptSource == .escapeKey)
+        #expect(result2.duration < .seconds(2))
+    }
+
+    @Test func doubleEscapeBetweenStepsInterruptsNextStep() async {
+        let harness = ExecutorHarness()
+        let base = Date(timeIntervalSince1970: 40_000)
+
+        // Start monitoring with a quick step.
+        #expect(await harness.executor.execute(makeStep(.wait(milliseconds: 10))) == .success)
+
+        // First Escape happens in the gap between steps.
+        harness.input.simulateUserActivity(.escapePressed(base))
+        try? await Task.sleep(for: .milliseconds(20))
+
+        // Second Escape arrives inside the next step within the 1 s window.
+        let step2Task = Task {
+            await harness.executor.executeStep(makeStep(.wait(milliseconds: 5_000)))
+        }
+        try? await Task.sleep(for: .milliseconds(20))
+        harness.input.simulateUserActivity(.escapePressed(base.addingTimeInterval(0.5)))
+        let result2 = await step2Task.value
+        #expect(result2.outcome == .cancelled)
+        #expect(result2.interruptSource == .escapeKey)
+        #expect(result2.duration < .seconds(2))
+    }
+
+    @Test func setValueCancelledAfterApplyingPreservesUndoAndMarksInterruptedAfterApply() async {
+        let snapshot = makeSampleSnapshot()
+        let baseReader = FakeAccessibilityReader(snapshots: [snapshot], frontmost: snapshot.app)
+        let delayedReader = ScriptedAccessibilityReader(base: baseReader, setValueDelay: .milliseconds(120))
+        let harness = ExecutorHarness(snapshot: snapshot, accessibilityOverride: delayedReader)
+        let journal = ActionJournal()
+        let element = ElementID(rawValue: "e3")
+        let step = makeStep(.setValue(element, value: "new"))
+
+        let task = Task {
+            await harness.executor.executeStep(step)
+        }
+        try? await Task.sleep(for: .milliseconds(30))
+        task.cancel()
+
+        let result = await task.value
+        #expect(delayedReader.appliedValues() == ["new"])
+        #expect(result.outcome == .cancelled)
+        #expect(result.effectApplied)
+        #expect(result.interruptedAfterApply)
+        #expect(result.previousValue == "previous text")
+
+        let entry = await journal.record(result)
+        #expect(entry.isUndoable)
+        #expect(entry.interruptedAfterApply)
+        #expect(entry.redactedSummary.contains("interrupted after apply"))
+        #expect(await journal.undoAction(for: entry.id) == .setValue(element, value: "previous text"))
+    }
+
+    @Test func disabledElementFailsCleanlyWithoutCoordinateClick() async {
+        let app = AppRef(bundleID: "com.apple.TextEdit", name: "TextEdit", pid: 42)
+        let disabledButton = ScreenElement(
+            id: ElementID(rawValue: "e9"),
+            role: .button,
+            rawRole: "AXButton",
+            title: "Disabled",
+            frame: Rect(x: 100, y: 100, width: 80, height: 30),
+            isEnabled: false,
+            actions: ["AXPress"]
+        )
+        let snapshot = AccessibilitySnapshot(
+            app: app,
+            windowTitle: "Doc",
+            elements: [disabledButton],
+            capturedAt: Date(timeIntervalSince1970: 1_000),
+            focusedElement: nil
+        )
+        let harness = ExecutorHarness(snapshot: snapshot)
+        let outcome = await harness.executor.execute(
+            makeStep(.click(target: .element(ElementID(rawValue: "e9")), button: .left, count: 1))
+        )
+
+        guard case let .failed(reason) = outcome else {
+            Issue.record("Expected failure for disabled element, got \(outcome)")
+            return
+        }
+        #expect(reason.localizedCaseInsensitiveContains("disabled"))
+        #expect(harness.accessibility.recordedActions().isEmpty)
+        #expect(harness.input.recordedPrimitives().isEmpty)
+    }
+}

@@ -1,0 +1,231 @@
+import CoreGraphics
+import Foundation
+import Testing
+import VersaillesCore
+@testable import VersaillesMac
+import VersaillesPlatform
+
+extension Tag {
+    /// Marks tests that require macOS TCC grants (Accessibility / Input Monitoring) and an Aqua GUI session.
+    @Tag static var requiresTCC: Self
+}
+
+@Suite("CGEventInputDriver mapping and filtering")
+struct CGEventInputDriverTests {
+    @Test func everyCanonicalKeyNameMapsToAVirtualKeyCode() {
+        for key in KeyName.allCases {
+            #expect(CGInputMapping.keyCode(forKey: key.rawValue) != nil)
+        }
+        #expect(CGInputMapping.keyCode(for: .escape) == 0x35)
+        #expect(CGInputMapping.keyCode(for: .return) == 0x24)
+        #expect(CGInputMapping.keyCode(for: .a) == 0x00)
+        #expect(CGInputMapping.keyCode(forKey: "unknown-key") == nil)
+    }
+
+    @Test func modifiersMapToExpectedCGEventFlags() {
+        let flags = CGInputMapping.eventFlags(for: [.command, .shift, .option, .control, .function])
+        #expect(flags.contains(.maskCommand))
+        #expect(flags.contains(.maskShift))
+        #expect(flags.contains(.maskAlternate))
+        #expect(flags.contains(.maskControl))
+        #expect(flags.contains(.maskSecondaryFn))
+    }
+
+    @Test func mouseButtonsMapToMatchingEventTypes() {
+        let left = CGInputMapping.mouseSpec(for: .left)
+        #expect(left.button == .left && left.down == .leftMouseDown && left.up == .leftMouseUp)
+
+        let right = CGInputMapping.mouseSpec(for: .right)
+        #expect(right.button == .right && right.down == .rightMouseDown && right.up == .rightMouseUp)
+
+        let middle = CGInputMapping.mouseSpec(for: .middle)
+        #expect(middle.button == .center && middle.down == .otherMouseDown && middle.up == .otherMouseUp)
+    }
+
+    @Test func scrollDeltasClampSafely() {
+        #expect(CGInputMapping.clampedScrollDelta(-42.6) == -43)
+        #expect(CGInputMapping.clampedScrollDelta(Double.nan) == 0)
+        #expect(CGInputMapping.clampedScrollDelta(Double.infinity) == 0)
+        #expect(CGInputMapping.clampedScrollDelta(1e20) == Int32.max)
+        #expect(CGInputMapping.clampedScrollDelta(-1e20) == Int32.min)
+    }
+
+    @Test func unicodeChunkerPreservesAccentsEmojiAndLongText() {
+        let sample = "Olá, Versailles — ação 123 🚀🎉 café com pão e açúcar"
+        let chunks = UnicodeTypingChunker.chunk(sample, maxUTF16Units: 20)
+
+        #expect(chunks.count > 1)
+        #expect(chunks.allSatisfy { $0.count <= 20 })
+        let reconstructed = chunks.map { String(utf16CodeUnits: $0, count: $0.count) }.joined()
+        #expect(reconstructed == sample)
+        #expect(UnicodeTypingChunker.chunk("").isEmpty)
+    }
+
+    @Test func classifierFiltersAgentTaggedEventsAndAutoRepeatEscape() {
+        let classifier = CGUserInputClassifier(agentTag: 0x5645_5253_0000_0001)
+        let now = Date(timeIntervalSince1970: 500)
+
+        #expect(classifier.isAgentEvent(userData: 0x5645_5253_0000_0001))
+        #expect(!classifier.isAgentEvent(userData: 0))
+
+        #expect(classifier.classify(type: .mouseMoved, userData: classifier.agentTag) == nil)
+        #expect(classifier.classify(type: .leftMouseDown, userData: classifier.agentTag) == nil)
+        #expect(classifier.classify(
+            type: .keyDown,
+            keyCode: CGUserInputClassifier.escapeKeyCode,
+            userData: classifier.agentTag,
+            timestamp: now
+        ) == nil)
+
+        #expect(classifier.classify(type: .mouseMoved, userData: 0) == .mouseMoved)
+        #expect(classifier.classify(type: .leftMouseDown, userData: 0) == .mouseClicked)
+        #expect(classifier.classify(type: .rightMouseDown, userData: 0) == .mouseClicked)
+        #expect(classifier.classify(type: .keyDown, keyCode: 0, userData: 0) == .keyPressed)
+        #expect(classifier.classify(
+            type: .keyDown,
+            keyCode: CGUserInputClassifier.escapeKeyCode,
+            isAutoRepeat: true,
+            userData: 0,
+            timestamp: now
+        ) == nil)
+        #expect(classifier.classify(
+            type: .keyDown,
+            keyCode: CGUserInputClassifier.escapeKeyCode,
+            isAutoRepeat: false,
+            userData: 0,
+            timestamp: now
+        ) == .escapePressed(now))
+        #expect(classifier.classify(type: .keyUp, keyCode: 0, userData: 0) == nil)
+    }
+
+    @Test func userActivityHubBroadcastsAndTracksLifecycle() async {
+        final class Counter: @unchecked Sendable {
+            private let lock = NSLock()
+            var starts = 0
+            var stops = 0
+            func incStart() { lock.lock(); starts += 1; lock.unlock() }
+            func incStop() { lock.lock(); stops += 1; lock.unlock() }
+            func snapshot() -> (Int, Int) { lock.lock(); defer { lock.unlock() }; return (starts, stops) }
+        }
+        let counter = Counter()
+        let hub = UserActivityHub(
+            onFirstSubscriber: { counter.incStart() },
+            onLastSubscriberRemoved: { counter.incStop() }
+        )
+
+        let streamA = hub.makeStream()
+        let streamB = hub.makeStream()
+        #expect(hub.subscriberCount == 2)
+        #expect(counter.snapshot().0 == 1)
+
+        let event = UserInputEvent.mouseMoved
+        hub.yield(event)
+
+        var iteratorA = streamA.makeAsyncIterator()
+        var iteratorB = streamB.makeAsyncIterator()
+        #expect(await iteratorA.next() == event)
+        #expect(await iteratorB.next() == event)
+
+        hub.finishAll()
+        #expect(hub.subscriberCount == 0)
+        #expect(counter.snapshot().1 == 1)
+    }
+
+    @Test(.enabled(if: !CGPreflightPostEventAccess(), "Only runs when post-event TCC access is absent."))
+    func executeReportsAccessibilityPermissionDeniedWhenUntrusted() async {
+        let driver = CGEventInputDriver()
+        do {
+            try await driver.execute(.moveMouse(to: Point(x: 10, y: 10)))
+            Issue.record("Expected permissionDenied(.accessibility) when post-event access is missing")
+        } catch let error as VersaillesError {
+            #expect(error == .permissionDenied(.accessibility))
+        } catch {
+            Issue.record("Expected VersaillesError.permissionDenied(.accessibility), got \(error)")
+        }
+    }
+
+    @Test(
+        .enabled(if: CGPreflightListenEventAccess(), "Requires Input Monitoring TCC; run via VersaillesTestHost."),
+        .tags(.requiresTCC)
+    )
+    func eventTapStartsAndStopsWhenInputMonitoringGranted() {
+        let driver = CGEventInputDriver()
+        let started = driver.startMonitoring()
+        #expect(started)
+        #expect(driver.isMonitoringActive)
+        driver.stopMonitoring()
+        #expect(!driver.isMonitoringActive)
+    }
+
+    @Test func mouseUpBypassesCancellationCheckWhileOtherPrimitivesCheckCancellation() async {
+        #expect(!CGEventInputDriver.shouldCheckCancellation(for: .mouseUp(button: .left, at: Point(x: 1, y: 2))))
+        #expect(CGEventInputDriver.shouldCheckCancellation(for: .moveMouse(to: Point(x: 1, y: 2))))
+        #expect(CGEventInputDriver.shouldCheckCancellation(for: .mouseDown(button: .left, at: Point(x: 1, y: 2))))
+        #expect(CGEventInputDriver.shouldCheckCancellation(for: .typeText("hello")))
+
+        let driver = CGEventInputDriver()
+        let cancelledMove = Task { () -> String in
+            withUnsafeCurrentTask { $0?.cancel() }
+            do {
+                try await driver.execute(.moveMouse(to: Point(x: 10, y: 10)))
+                return "ok"
+            } catch is CancellationError {
+                return "cancelled"
+            } catch let error as VersaillesError {
+                return "versailles:\(error)"
+            } catch {
+                return "other:\(error)"
+            }
+        }
+        #expect(await cancelledMove.value == "cancelled")
+
+        let cancelledMouseUp = Task { () -> Bool in
+            withUnsafeCurrentTask { $0?.cancel() }
+            do {
+                try await driver.execute(.mouseUp(button: .left, at: Point(x: 10, y: 10)))
+                return true
+            } catch is CancellationError {
+                return false
+            } catch {
+                // Any non-CancellationError (e.g. permissionDenied(.accessibility)) proves cancellation was bypassed.
+                return true
+            }
+        }
+        #expect(await cancelledMouseUp.value)
+    }
+
+    @Test func concurrentStartAndStopMonitoringAreIdempotentAndSafe() async {
+        let driver = CGEventInputDriver()
+        await withTaskGroup(of: Void.self) { group in
+            for index in 0..<12 {
+                group.addTask {
+                    for _ in 0..<5 {
+                        if index.isMultiple(of: 2) {
+                            _ = driver.startMonitoring()
+                        } else {
+                            driver.stopMonitoring()
+                        }
+                    }
+                }
+            }
+        }
+        driver.stopMonitoring()
+        driver.stopMonitoring()
+        #expect(!driver.isMonitoringActive)
+    }
+
+    @Test(
+        .enabled(if: CGPreflightListenEventAccess(), "Requires Input Monitoring TCC; run via VersaillesTestHost."),
+        .tags(.requiresTCC)
+    )
+    func droppingDriverWhileMonitoringDoesNotLeak() {
+        weak var weakDriver: CGEventInputDriver?
+        do {
+            let driver = CGEventInputDriver()
+            weakDriver = driver
+            #expect(driver.startMonitoring())
+            #expect(driver.isMonitoringActive)
+        }
+        #expect(weakDriver == nil)
+    }
+}
