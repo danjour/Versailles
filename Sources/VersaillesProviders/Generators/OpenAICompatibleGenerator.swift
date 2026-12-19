@@ -1,0 +1,437 @@
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+import VersaillesCore
+
+/// Portable streaming generator for OpenAI-compatible Chat Completions APIs.
+///
+/// Covers OpenAI, OpenRouter, Ollama, LM Studio, and any compatible endpoint by swapping
+/// `baseURL`, `model`, and optional `apiKey` (BYOK).
+public struct OpenAICompatibleGenerator: GeneratorProvider, Sendable {
+    /// Configuration for an OpenAI-compatible generator endpoint.
+    public struct Configuration: Sendable {
+        public var id: ProviderID
+        public var displayName: String
+        public var baseURL: URL
+        public var model: String
+        public var apiKey: Secret?
+        public var extraHeaders: [String: String]
+        public var includeStreamUsage: Bool
+        public var timeout: Duration?
+        public var capabilities: Set<Capability>
+
+        public init(
+            id: ProviderID = ProviderID(rawValue: "openai-compatible"),
+            displayName: String = "OpenAI Compatible",
+            baseURL: URL,
+            model: String,
+            apiKey: Secret? = nil,
+            extraHeaders: [String: String] = [:],
+            includeStreamUsage: Bool = true,
+            timeout: Duration? = nil,
+            capabilities: Set<Capability> = [.textInput, .imageInput, .textGeneration, .streamingOutput]
+        ) {
+            self.id = id
+            self.displayName = displayName
+            self.baseURL = baseURL
+            self.model = model
+            self.apiKey = apiKey
+            self.extraHeaders = extraHeaders
+            self.includeStreamUsage = includeStreamUsage
+            self.timeout = timeout
+            self.capabilities = capabilities
+        }
+
+        /// Preset for OpenAI (`https://api.openai.com/v1`).
+        public static func openAI(
+            model: String,
+            apiKey: Secret,
+            baseURL: URL = URL(string: "https://api.openai.com/v1")!,
+            timeout: Duration? = nil
+        ) -> Configuration {
+            Configuration(
+                id: ProviderID(rawValue: "openai"),
+                displayName: "OpenAI",
+                baseURL: baseURL,
+                model: model,
+                apiKey: apiKey,
+                timeout: timeout
+            )
+        }
+
+        /// Preset for OpenRouter (`https://openrouter.ai/api/v1`).
+        public static func openRouter(
+            model: String,
+            apiKey: Secret,
+            baseURL: URL = URL(string: "https://openrouter.ai/api/v1")!,
+            appURL: String? = nil,
+            appTitle: String? = nil,
+            timeout: Duration? = nil
+        ) -> Configuration {
+            var headers: [String: String] = [:]
+            if let appURL, !appURL.isEmpty { headers["HTTP-Referer"] = appURL }
+            if let appTitle, !appTitle.isEmpty { headers["X-Title"] = appTitle }
+            return Configuration(
+                id: ProviderID(rawValue: "openrouter"),
+                displayName: "OpenRouter",
+                baseURL: baseURL,
+                model: model,
+                apiKey: apiKey,
+                extraHeaders: headers,
+                timeout: timeout
+            )
+        }
+
+        /// Preset for a local Ollama server (`http://localhost:11434/v1`).
+        public static func ollama(
+            model: String,
+            baseURL: URL = URL(string: "http://localhost:11434/v1")!,
+            apiKey: Secret? = nil,
+            timeout: Duration? = nil
+        ) -> Configuration {
+            Configuration(
+                id: ProviderID(rawValue: "ollama"),
+                displayName: "Ollama",
+                baseURL: baseURL,
+                model: model,
+                apiKey: apiKey,
+                timeout: timeout
+            )
+        }
+
+        /// Preset for a local LM Studio server (`http://localhost:1234/v1`).
+        public static func lmStudio(
+            model: String,
+            baseURL: URL = URL(string: "http://localhost:1234/v1")!,
+            apiKey: Secret? = nil,
+            timeout: Duration? = nil
+        ) -> Configuration {
+            Configuration(
+                id: ProviderID(rawValue: "lmstudio"),
+                displayName: "LM Studio",
+                baseURL: baseURL,
+                model: model,
+                apiKey: apiKey,
+                timeout: timeout
+            )
+        }
+    }
+
+    public var id: ProviderID { configuration.id }
+    public let kind = ProviderKind.generator
+    public var displayName: String { configuration.displayName }
+    public var capabilities: Set<Capability> { configuration.capabilities }
+
+    public let configuration: Configuration
+    private let transport: any HTTPTransport
+
+    public init(configuration: Configuration, transport: any HTTPTransport = URLSessionTransport()) {
+        self.configuration = configuration
+        self.transport = transport
+    }
+
+    public func generate(_ request: GenerationRequest) -> AsyncThrowingStream<GenerationEvent, Error> {
+        let richRequest = RichGenerationRequest(base: request)
+        let config = configuration
+        let selectedModel = request.modelOverride ?? config.model
+        return GeneratorSupport.runStream(
+            buildRequest: { try Self.makeHTTPRequest(for: richRequest, configuration: config) },
+            transport: transport,
+            initialModel: selectedModel,
+            processEvent: { sseEvent, state in
+                try Self.processSSEEvent(sseEvent, state: &state, includeToolCalls: false)
+                    .mapToGenerationEvents()
+            },
+            finalize: { state in
+                [.finished(state.makeUsage())]
+            }
+        )
+    }
+
+    /// Streams text, tool-call deltas, completed tool calls, and usage accounting.
+    public func generateRich(_ request: RichGenerationRequest) -> AsyncThrowingStream<RichGenerationEvent, Error> {
+        let config = configuration
+        let selectedModel = request.base.modelOverride ?? config.model
+        return GeneratorSupport.runStream(
+            buildRequest: { try Self.makeHTTPRequest(for: request, configuration: config) },
+            transport: transport,
+            initialModel: selectedModel,
+            processEvent: { sseEvent, state in
+                try Self.processSSEEvent(sseEvent, state: &state, includeToolCalls: true)
+            },
+            finalize: { state in
+                var events = state.toolCalls.finalizeAll().map { RichGenerationEvent.toolCallCompleted($0) }
+                events.append(.finished(state.makeUsage()))
+                return events
+            }
+        )
+    }
+
+    /// Builds the portable `HTTPRequest` for Chat Completions streaming.
+    static func makeHTTPRequest(
+        for request: RichGenerationRequest,
+        configuration: Configuration
+    ) throws -> HTTPRequest {
+        let base = request.base
+        let model = base.modelOverride ?? configuration.model
+        guard !model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw VersaillesError.invalidInput("OpenAI-compatible generator model cannot be empty")
+        }
+
+        let endpoint = try GeneratorSupport.makeURL(
+            baseURL: configuration.baseURL,
+            suffix: ["chat", "completions"]
+        )
+
+        var headers = configuration.extraHeaders
+        headers["Content-Type"] = "application/json"
+        headers["Accept"] = "text/event-stream"
+        if let apiKey = configuration.apiKey {
+            let revealed = apiKey.reveal()
+            if !revealed.isEmpty {
+                headers["Authorization"] = "Bearer \(revealed)"
+            }
+        }
+
+        let encodedMessages = base.messages.map(encodeMessage)
+        var payload: [String: Any] = [
+            "model": model,
+            "messages": encodedMessages,
+            "stream": true,
+        ]
+        if configuration.includeStreamUsage {
+            payload["stream_options"] = ["include_usage": true]
+        }
+        if let maxOutputTokens = base.maxOutputTokens {
+            payload["max_tokens"] = maxOutputTokens
+        }
+        if let temperature = base.temperature {
+            payload["temperature"] = temperature
+        }
+        if let reasoningEffort = base.reasoningEffort, !reasoningEffort.isEmpty {
+            payload["reasoning_effort"] = reasoningEffort
+        }
+        if !base.stopSequences.isEmpty {
+            payload["stop"] = base.stopSequences
+        }
+        if !request.tools.isEmpty {
+            payload["tools"] = try request.tools.map { tool -> [String: Any] in
+                let schema = try GeneratorSupport.parseJSONObject(
+                    from: tool.parametersJSON,
+                    field: "tool '\(tool.name)' parametersJSON"
+                )
+                return [
+                    "type": "function",
+                    "function": [
+                        "name": tool.name,
+                        "description": tool.description,
+                        "parameters": schema,
+                    ],
+                ]
+            }
+            if let toolChoice = request.toolChoice {
+                payload["tool_choice"] = encodeToolChoice(toolChoice)
+            }
+        }
+
+        let body = try GeneratorSupport.encodeJSON(payload)
+        return HTTPRequest(
+            url: endpoint,
+            method: "POST",
+            headers: headers,
+            body: body,
+            timeout: configuration.timeout
+        )
+    }
+
+    private static func encodeMessage(_ message: ChatMessage) -> [String: Any] {
+        let hasImages = message.content.contains { part in
+            if case .image = part { return true }
+            return false
+        }
+
+        if !hasImages {
+            let text = message.content.compactMap { part -> String? in
+                if case let .text(value) = part { return value }
+                return nil
+            }.joined()
+            return [
+                "role": message.role.rawValue,
+                "content": text,
+            ]
+        }
+
+        let parts: [[String: Any]] = message.content.map { part in
+            switch part {
+            case let .text(text):
+                return ["type": "text", "text": text]
+            case let .image(image):
+                return [
+                    "type": "image_url",
+                    "image_url": ["url": GeneratorSupport.dataURL(for: image)],
+                ]
+            }
+        }
+        return [
+            "role": message.role.rawValue,
+            "content": parts,
+        ]
+    }
+
+    private static func encodeToolChoice(_ choice: ToolChoice) -> Any {
+        switch choice {
+        case .auto: return "auto"
+        case .none: return "none"
+        case .required: return "required"
+        case let .named(name):
+            return [
+                "type": "function",
+                "function": ["name": name],
+            ]
+        }
+    }
+
+    private static func processSSEEvent(
+        _ sseEvent: SSEEvent,
+        state: inout GeneratorSupport.StreamState,
+        includeToolCalls: Bool
+    ) throws -> GeneratorSupport.StreamStep<RichGenerationEvent> {
+        let trimmed = sseEvent.data.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            return .init()
+        }
+
+        if sseEvent.event == "error" {
+            throw parseError(from: trimmed)
+        }
+
+        if trimmed == "[DONE]" {
+            var events: [RichGenerationEvent] = []
+            if includeToolCalls {
+                events.append(contentsOf: state.toolCalls.finalizeAll().map { .toolCallCompleted($0) })
+            }
+            events.append(.finished(state.makeUsage()))
+            return .init(events: events, isDone: true)
+        }
+
+        let json = try GeneratorSupport.parseSSEJSON(trimmed, provider: "OpenAI-compatible")
+
+        if let errorObject = json["error"] as? [String: Any] {
+            throw mapErrorObject(errorObject, raw: trimmed)
+        }
+        if let errorMessage = json["error"] as? String {
+            throw GeneratorSupport.mapErrorPayload(
+                status: nil,
+                message: errorMessage,
+                fallbackProvider: "OpenAI-compatible stream error"
+            )
+        }
+
+        if let model = json["model"] as? String, !model.isEmpty {
+            state.model = model
+        }
+
+        if let usage = json["usage"] as? [String: Any] {
+            if let promptTokens = GeneratorSupport.intValue(usage["prompt_tokens"]) {
+                state.inputTokens = promptTokens
+            }
+            if let completionTokens = GeneratorSupport.intValue(usage["completion_tokens"]) {
+                state.outputTokens = completionTokens
+            }
+        }
+
+        var events: [RichGenerationEvent] = []
+
+        if let choices = json["choices"] as? [[String: Any]] {
+            for choice in choices {
+                if let delta = choice["delta"] as? [String: Any] {
+                    if let content = delta["content"] as? String, !content.isEmpty {
+                        state.recordFirstTokenIfNeeded()
+                        events.append(.textDelta(content))
+                    }
+
+                    if let toolCalls = delta["tool_calls"] as? [[String: Any]] {
+                        for toolCall in toolCalls {
+                            let index = GeneratorSupport.intValue(toolCall["index"]) ?? 0
+                            let id = toolCall["id"] as? String
+                            let function = toolCall["function"] as? [String: Any]
+                            let name = function?["name"] as? String
+                            let argumentsDelta = (function?["arguments"] as? String) ?? ""
+
+                            let toolDelta = ToolCallDelta(
+                                index: index,
+                                id: id,
+                                name: name,
+                                argumentsDelta: argumentsDelta
+                            )
+                            state.toolCalls.append(toolDelta)
+
+                            if includeToolCalls {
+                                state.recordFirstTokenIfNeeded()
+                                events.append(.toolCallDelta(toolDelta))
+                            }
+                        }
+                    }
+                }
+
+                if includeToolCalls,
+                   let finishReason = choice["finish_reason"] as? String,
+                   finishReason == "tool_calls" || finishReason == "stop" {
+                    events.append(contentsOf: state.toolCalls.finalizeAll().map { .toolCallCompleted($0) })
+                }
+            }
+        }
+
+        return .init(events: events, isDone: false)
+    }
+
+    private static func parseError(from data: String) -> VersaillesError {
+        if let jsonData = data.data(using: .utf8),
+           let object = try? JSONSerialization.jsonObject(with: jsonData) as? [String: Any] {
+            if let errorObject = object["error"] as? [String: Any] {
+                return mapErrorObject(errorObject, raw: data)
+            }
+            return mapErrorObject(object, raw: data)
+        }
+        return GeneratorSupport.mapErrorPayload(
+            status: nil,
+            message: data,
+            fallbackProvider: "OpenAI-compatible stream error"
+        )
+    }
+
+    private static func mapErrorObject(_ errorObject: [String: Any], raw: String) -> VersaillesError {
+        let status: Int?
+        if let numeric = GeneratorSupport.intValue(errorObject["status"]), (400..<600).contains(numeric) {
+            status = numeric
+        } else if let code = GeneratorSupport.intValue(errorObject["code"]), (400..<600).contains(code) {
+            status = code
+        } else {
+            status = nil
+        }
+
+        let message = (errorObject["message"] as? String) ?? raw
+        return GeneratorSupport.mapErrorPayload(
+            status: status,
+            message: message,
+            fallbackProvider: "OpenAI-compatible stream error"
+        )
+    }
+}
+
+private extension GeneratorSupport.StreamStep where Event == RichGenerationEvent {
+    func mapToGenerationEvents() -> GeneratorSupport.StreamStep<GenerationEvent> {
+        let mapped = events.compactMap { event -> GenerationEvent? in
+            switch event {
+            case let .textDelta(text):
+                return .textDelta(text)
+            case let .finished(usage):
+                return .finished(usage)
+            case .toolCallDelta, .toolCallCompleted:
+                return nil
+            }
+        }
+        return .init(events: mapped, isDone: isDone)
+    }
+}

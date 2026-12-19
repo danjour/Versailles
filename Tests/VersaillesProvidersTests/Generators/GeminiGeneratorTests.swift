@@ -1,0 +1,177 @@
+import Foundation
+import Testing
+@testable import VersaillesProviders
+import VersaillesCore
+import VersaillesTestSupport
+
+@Suite("GeminiGenerator")
+struct GeminiGeneratorTests {
+    @Test func buildsStreamGenerateContentRequestWithHeaderAuth() throws {
+        let secret = Secret("AIzaSySuperSecretGeminiKey12345")
+        let imageBytes = Data([0xFF, 0xD8, 0xFF])
+        let request = RichGenerationRequest(
+            base: GenerationRequest(
+                messages: [
+                    ChatMessage(role: .system, content: [.text("Output one action per line.")]),
+                    ChatMessage(role: .user, content: [
+                        .text("Inspect this screen"),
+                        .image(ImagePayload(data: imageBytes, mimeType: "image/jpeg", pixelWidth: 10, pixelHeight: 10)),
+                    ]),
+                    ChatMessage(role: .assistant, content: [.text("click @e1")]),
+                ],
+                modelOverride: "models/gemini-2.5-flash",
+                maxOutputTokens: 512,
+                temperature: 0.1,
+                stopSequences: ["STOP"]
+            )
+        )
+
+        let httpRequest = try GeminiGenerator.makeHTTPRequest(
+            for: request,
+            configuration: .init(model: "gemini-2.5-pro", apiKey: secret)
+        )
+
+        #expect(httpRequest.url.absoluteString == "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:streamGenerateContent?alt=sse")
+        #expect(httpRequest.headers["x-goog-api-key"] == "AIzaSySuperSecretGeminiKey12345")
+        #expect(!httpRequest.url.absoluteString.contains("AIzaSy"))
+        #expect(httpRequest.headers["Accept"] == "text/event-stream")
+
+        let body = try #require(httpRequest.body)
+        let json = try #require(JSONSerialization.jsonObject(with: body) as? [String: Any])
+        #expect(((json["systemInstruction"] as? [String: Any])?["parts"] as? [[String: Any]])?.first?["text"] as? String == "Output one action per line.")
+
+        let contents = try #require(json["contents"] as? [[String: Any]])
+        #expect(contents.count == 2)
+        #expect(contents[0]["role"] as? String == "user")
+        #expect(contents[1]["role"] as? String == "model")
+        let userParts = try #require(contents[0]["parts"] as? [[String: Any]])
+        let inlineData = try #require(userParts[1]["inlineData"] as? [String: Any])
+        #expect(inlineData["mimeType"] as? String == "image/jpeg")
+        #expect(inlineData["data"] as? String == imageBytes.base64EncodedString())
+
+        let generationConfig = try #require(json["generationConfig"] as? [String: Any])
+        #expect(generationConfig["maxOutputTokens"] as? Int == 512)
+        #expect(generationConfig["temperature"] as? Double == 0.1)
+        #expect(generationConfig["stopSequences"] as? [String] == ["STOP"])
+    }
+
+    @Test func streamsSplitSSEAndSkipsThoughtParts() async throws {
+        let fixture = """
+        data: {"candidates":[{"content":{"parts":[{"text":"internal thinking","thought":true}]}}],"modelVersion":"gemini-2.5-flash-001"}
+
+        data: {"candidates":[{"content":{"parts":[{"text":"type \\"olá "}]}}],"modelVersion":"gemini-2.5-flash-001"}
+
+        data: {"candidates":[{"content":{"parts":[{"text":"Lisboa\\" @e7"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":55,"candidatesTokenCount":9,"totalTokenCount":64},"modelVersion":"gemini-2.5-flash-001"}
+
+        """
+        let transport = ScriptedSSEHTTPTransport(
+            steps: ScriptedSSEHTTPTransport.chunkedSteps(from: fixture, byteChunkSize: 9)
+        )
+        let generator = GeminiGenerator(
+            configuration: .init(model: "gemini-2.5-flash", apiKey: Secret("AIzaSyFakeKey123456789")),
+            transport: transport
+        )
+
+        var text = ""
+        var usage: GenerationUsage?
+        for try await event in generator.generate(GenerationRequest(messages: [ChatMessage(role: .user, content: [.text("type")])])) {
+            switch event {
+            case let .textDelta(delta): text.append(delta)
+            case let .finished(item): usage = item
+            }
+        }
+
+        #expect(text == #"type "olá Lisboa" @e7"#)
+        #expect(usage?.model == "gemini-2.5-flash-001")
+        #expect(usage?.inputTokens == 55)
+        #expect(usage?.outputTokens == 9)
+        #expect(usage?.timeToFirstToken != nil)
+    }
+
+    @Test func emitsFunctionCallsInRichMode() async throws {
+        let fixture = """
+        data: {"candidates":[{"content":{"parts":[{"functionCall":{"id":"g1","name":"open_app","args":{"name":"Mail"}}}]}}],"usageMetadata":{"promptTokenCount":20,"candidatesTokenCount":6}}
+
+        """
+        let transport = ScriptedSSEHTTPTransport(steps: [.text(fixture)])
+        let generator = GeminiGenerator(
+            configuration: .init(model: "gemini-2.5-flash", apiKey: Secret("AIzaSyFakeKey123456789")),
+            transport: transport
+        )
+
+        var completed: [ToolCall] = []
+        for try await event in generator.generateRich(RichGenerationRequest(
+            base: GenerationRequest(messages: [ChatMessage(role: .user, content: [.text("open Mail")])]),
+            tools: [ToolDefinition(name: "open_app", description: "Opens app")]
+        )) {
+            if case let .toolCallCompleted(call) = event {
+                completed.append(call)
+            }
+        }
+
+        #expect(completed == [ToolCall(id: "g1", name: "open_app", argumentsJSON: #"{"name":"Mail"}"#)])
+    }
+
+    @Test func mapsMidStreamErrorRedactedAndTruncated() async {
+        let secret = "AIzaSyLeakTestSecret99999999"
+        let filler = String(repeating: "z", count: 380)
+        let fixture = """
+        data: {"candidates":[{"content":{"parts":[{"text":"open "}]}}]}
+
+        data: {"error":{"code":503,"message":"Unavailable key=\(secret) \(filler)","status":"UNAVAILABLE"}}
+
+        """
+        let transport = ScriptedSSEHTTPTransport(steps: [.text(fixture)])
+        let generator = GeminiGenerator(
+            configuration: .init(model: "gemini-2.5-flash", apiKey: Secret(secret)),
+            transport: transport
+        )
+
+        var text = ""
+        var caught: VersaillesError?
+        do {
+            for try await event in generator.generate(GenerationRequest(messages: [ChatMessage(role: .user, content: [.text("open")])])) {
+                if case let .textDelta(chunk) = event { text.append(chunk) }
+            }
+        } catch let error as VersaillesError {
+            caught = error
+        } catch {
+            Issue.record("Expected VersaillesError, got \(error)")
+        }
+
+        #expect(text == "open ")
+        guard case let .http(status, preview) = caught else {
+            Issue.record("Expected VersaillesError.http, got \(String(describing: caught))")
+            return
+        }
+        #expect(status == 503)
+        #expect(preview.count <= 300)
+        #expect(!preview.contains(secret))
+    }
+
+    @Test func cancelsImmediately() async {
+        let transport = ScriptedSSEHTTPTransport(steps: [
+            .text("data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"wait\"}]}}]}\n\n"),
+            .waitUntilCancelled,
+        ])
+        let generator = GeminiGenerator(
+            configuration: .init(model: "gemini-2.5-flash"),
+            transport: transport
+        )
+
+        let consumer = Task {
+            do {
+                for try await _ in generator.generate(GenerationRequest(messages: [ChatMessage(role: .user, content: [.text("hi")])])) {}
+            } catch {
+                // Expected cancellation.
+            }
+        }
+
+        try? await Task.sleep(for: .milliseconds(30))
+        consumer.cancel()
+        await transport.waitForCancellation()
+        _ = await consumer.value
+
+        #expect(transport.cancelledStreamCount() == 1)
+    }
+}

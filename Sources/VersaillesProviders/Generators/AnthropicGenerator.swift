@@ -1,0 +1,370 @@
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+import VersaillesCore
+
+/// Portable streaming generator for the Anthropic Messages API (`stream: true`).
+public struct AnthropicGenerator: GeneratorProvider, Sendable {
+    /// Default Anthropic API version header.
+    public static let defaultAPIVersion = "2023-06-01"
+    /// Default `max_tokens` required by Anthropic when a request does not specify one.
+    public static let defaultMaxOutputTokens = 4096
+
+    /// Configuration for an Anthropic Messages API endpoint.
+    public struct Configuration: Sendable {
+        public var id: ProviderID
+        public var displayName: String
+        public var baseURL: URL
+        public var model: String
+        public var apiKey: Secret?
+        public var apiVersion: String
+        public var defaultMaxOutputTokens: Int
+        public var extraHeaders: [String: String]
+        public var timeout: Duration?
+        public var capabilities: Set<Capability>
+
+        public init(
+            id: ProviderID = ProviderID(rawValue: "anthropic"),
+            displayName: String = "Anthropic",
+            baseURL: URL = URL(string: "https://api.anthropic.com")!,
+            model: String,
+            apiKey: Secret? = nil,
+            apiVersion: String = AnthropicGenerator.defaultAPIVersion,
+            defaultMaxOutputTokens: Int = AnthropicGenerator.defaultMaxOutputTokens,
+            extraHeaders: [String: String] = [:],
+            timeout: Duration? = nil,
+            capabilities: Set<Capability> = [.textInput, .imageInput, .textGeneration, .streamingOutput]
+        ) {
+            self.id = id
+            self.displayName = displayName
+            self.baseURL = baseURL
+            self.model = model
+            self.apiKey = apiKey
+            self.apiVersion = apiVersion
+            self.defaultMaxOutputTokens = max(1, defaultMaxOutputTokens)
+            self.extraHeaders = extraHeaders
+            self.timeout = timeout
+            self.capabilities = capabilities
+        }
+    }
+
+    public var id: ProviderID { configuration.id }
+    public let kind = ProviderKind.generator
+    public var displayName: String { configuration.displayName }
+    public var capabilities: Set<Capability> { configuration.capabilities }
+
+    public let configuration: Configuration
+    private let transport: any HTTPTransport
+
+    public init(configuration: Configuration, transport: any HTTPTransport = URLSessionTransport()) {
+        self.configuration = configuration
+        self.transport = transport
+    }
+
+    public func generate(_ request: GenerationRequest) -> AsyncThrowingStream<GenerationEvent, Error> {
+        let richRequest = RichGenerationRequest(base: request)
+        let config = configuration
+        let selectedModel = request.modelOverride ?? config.model
+        return GeneratorSupport.runStream(
+            buildRequest: { try Self.makeHTTPRequest(for: richRequest, configuration: config) },
+            transport: transport,
+            initialModel: selectedModel,
+            processEvent: { sseEvent, state in
+                try Self.processSSEEvent(sseEvent, state: &state, includeToolCalls: false)
+                    .mapToGenerationEvents()
+            },
+            finalize: { state in
+                [.finished(state.makeUsage())]
+            }
+        )
+    }
+
+    /// Streams text, `tool_use` deltas, completed tool calls, and usage accounting.
+    public func generateRich(_ request: RichGenerationRequest) -> AsyncThrowingStream<RichGenerationEvent, Error> {
+        let config = configuration
+        let selectedModel = request.base.modelOverride ?? config.model
+        return GeneratorSupport.runStream(
+            buildRequest: { try Self.makeHTTPRequest(for: request, configuration: config) },
+            transport: transport,
+            initialModel: selectedModel,
+            processEvent: { sseEvent, state in
+                try Self.processSSEEvent(sseEvent, state: &state, includeToolCalls: true)
+            },
+            finalize: { state in
+                var events = state.toolCalls.finalizeAll().map { RichGenerationEvent.toolCallCompleted($0) }
+                events.append(.finished(state.makeUsage()))
+                return events
+            }
+        )
+    }
+
+    /// Builds the portable `HTTPRequest` for Anthropic `/v1/messages`.
+    static func makeHTTPRequest(
+        for request: RichGenerationRequest,
+        configuration: Configuration
+    ) throws -> HTTPRequest {
+        let base = request.base
+        let model = (base.modelOverride ?? configuration.model).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !model.isEmpty else {
+            throw VersaillesError.invalidInput("Anthropic generator model cannot be empty")
+        }
+
+        let endpoint = try GeneratorSupport.makeURL(
+            baseURL: configuration.baseURL,
+            suffix: ["v1", "messages"],
+            deduplicatingLastExisting: ["v1"]
+        )
+
+        var headers = configuration.extraHeaders
+        headers["Content-Type"] = "application/json"
+        headers["Accept"] = "text/event-stream"
+        headers["anthropic-version"] = configuration.apiVersion
+        if let apiKey = configuration.apiKey {
+            let revealed = apiKey.reveal()
+            if !revealed.isEmpty {
+                headers["x-api-key"] = revealed
+            }
+        }
+
+        let messages: [[String: Any]] = base.messages
+            .filter { $0.role != .system }
+            .map { message in
+                let blocks: [[String: Any]] = message.content.map { part in
+                    switch part {
+                    case let .text(text):
+                        return ["type": "text", "text": text]
+                    case let .image(image):
+                        return [
+                            "type": "image",
+                            "source": [
+                                "type": "base64",
+                                "media_type": image.mimeType,
+                                "data": image.data.base64EncodedString(),
+                            ],
+                        ]
+                    }
+                }
+                return [
+                    "role": message.role.rawValue,
+                    "content": blocks,
+                ]
+            }
+
+        var payload: [String: Any] = [
+            "model": model,
+            "stream": true,
+            "max_tokens": base.maxOutputTokens ?? configuration.defaultMaxOutputTokens,
+            "messages": messages,
+        ]
+
+        if let system = GeneratorSupport.systemText(from: base.messages) {
+            payload["system"] = system
+        }
+        if let temperature = base.temperature {
+            payload["temperature"] = temperature
+        }
+        if !base.stopSequences.isEmpty {
+            payload["stop_sequences"] = base.stopSequences
+        }
+        if !request.tools.isEmpty {
+            payload["tools"] = try request.tools.map { tool -> [String: Any] in
+                let schema = try GeneratorSupport.parseJSONObject(
+                    from: tool.parametersJSON,
+                    field: "tool '\(tool.name)' parametersJSON"
+                )
+                return [
+                    "name": tool.name,
+                    "description": tool.description,
+                    "input_schema": schema,
+                ]
+            }
+            if let toolChoice = request.toolChoice {
+                payload["tool_choice"] = encodeToolChoice(toolChoice)
+            }
+        }
+
+        let body = try GeneratorSupport.encodeJSON(payload)
+        return HTTPRequest(
+            url: endpoint,
+            method: "POST",
+            headers: headers,
+            body: body,
+            timeout: configuration.timeout
+        )
+    }
+
+    private static func encodeToolChoice(_ choice: ToolChoice) -> [String: Any] {
+        switch choice {
+        case .auto: return ["type": "auto"]
+        case .none: return ["type": "none"]
+        case .required: return ["type": "any"]
+        case let .named(name):
+            return ["type": "tool", "name": name]
+        }
+    }
+
+    private static func processSSEEvent(
+        _ sseEvent: SSEEvent,
+        state: inout GeneratorSupport.StreamState,
+        includeToolCalls: Bool
+    ) throws -> GeneratorSupport.StreamStep<RichGenerationEvent> {
+        let trimmed = sseEvent.data.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            return .init()
+        }
+
+        if sseEvent.event == "error" {
+            throw parseError(from: trimmed)
+        }
+
+        let json = try GeneratorSupport.parseSSEJSON(trimmed, provider: "Anthropic")
+        let eventType = sseEvent.event ?? (json["type"] as? String) ?? ""
+
+        switch eventType {
+        case "ping":
+            return .init()
+
+        case "error":
+            if let errorObject = json["error"] as? [String: Any] {
+                throw mapErrorObject(errorObject, raw: trimmed)
+            }
+            throw mapErrorObject(json, raw: trimmed)
+
+        case "message_start":
+            if let message = json["message"] as? [String: Any] {
+                if let model = message["model"] as? String, !model.isEmpty {
+                    state.model = model
+                }
+                if let usage = message["usage"] as? [String: Any] {
+                    if let inputTokens = GeneratorSupport.intValue(usage["input_tokens"]) {
+                        state.inputTokens = inputTokens
+                    }
+                    if let outputTokens = GeneratorSupport.intValue(usage["output_tokens"]) {
+                        state.outputTokens = outputTokens
+                    }
+                }
+            }
+            return .init()
+
+        case "content_block_start":
+            guard includeToolCalls,
+                  let index = GeneratorSupport.intValue(json["index"]),
+                  let block = json["content_block"] as? [String: Any],
+                  (block["type"] as? String) == "tool_use" else {
+                return .init()
+            }
+            let toolID = block["id"] as? String
+            let toolName = block["name"] as? String
+            let delta = ToolCallDelta(index: index, id: toolID, name: toolName, argumentsDelta: "")
+            state.toolCalls.append(delta)
+            state.recordFirstTokenIfNeeded()
+            return .init(events: [.toolCallDelta(delta)], isDone: false)
+
+        case "content_block_delta":
+            guard let delta = json["delta"] as? [String: Any],
+                  let deltaType = delta["type"] as? String else {
+                return .init()
+            }
+
+            switch deltaType {
+            case "text_delta":
+                if let text = delta["text"] as? String, !text.isEmpty {
+                    state.recordFirstTokenIfNeeded()
+                    return .init(events: [.textDelta(text)], isDone: false)
+                }
+                return .init()
+
+            case "input_json_delta":
+                guard includeToolCalls,
+                      let index = GeneratorSupport.intValue(json["index"]),
+                      let partialJSON = delta["partial_json"] as? String else {
+                    return .init()
+                }
+                let toolDelta = ToolCallDelta(index: index, argumentsDelta: partialJSON)
+                state.toolCalls.append(toolDelta)
+                state.recordFirstTokenIfNeeded()
+                return .init(events: [.toolCallDelta(toolDelta)], isDone: false)
+
+            default:
+                // Ignore thinking_delta, signature_delta, and future non-text deltas cleanly.
+                return .init()
+            }
+
+        case "content_block_stop":
+            guard includeToolCalls,
+                  let index = GeneratorSupport.intValue(json["index"]),
+                  let completed = state.toolCalls.finalize(index: index) else {
+                return .init()
+            }
+            return .init(events: [.toolCallCompleted(completed)], isDone: false)
+
+        case "message_delta":
+            if let usage = json["usage"] as? [String: Any] {
+                if let inputTokens = GeneratorSupport.intValue(usage["input_tokens"]) {
+                    state.inputTokens = inputTokens
+                }
+                if let outputTokens = GeneratorSupport.intValue(usage["output_tokens"]) {
+                    state.outputTokens = outputTokens
+                }
+            }
+            return .init()
+
+        case "message_stop":
+            var events: [RichGenerationEvent] = []
+            if includeToolCalls {
+                events.append(contentsOf: state.toolCalls.finalizeAll().map { .toolCallCompleted($0) })
+            }
+            events.append(.finished(state.makeUsage()))
+            return .init(events: events, isDone: true)
+
+        default:
+            return .init()
+        }
+    }
+
+    private static func parseError(from data: String) -> VersaillesError {
+        if let jsonData = data.data(using: .utf8),
+           let object = try? JSONSerialization.jsonObject(with: jsonData) as? [String: Any] {
+            if let errorObject = object["error"] as? [String: Any] {
+                return mapErrorObject(errorObject, raw: data)
+            }
+            return mapErrorObject(object, raw: data)
+        }
+        return GeneratorSupport.mapErrorPayload(
+            status: nil,
+            message: data,
+            fallbackProvider: "Anthropic stream error"
+        )
+    }
+
+    private static func mapErrorObject(_ errorObject: [String: Any], raw: String) -> VersaillesError {
+        let errorType = errorObject["type"] as? String
+        let message = (errorObject["message"] as? String) ?? raw
+        let combined = errorType.map { "\($0): \(message)" } ?? message
+        let status = GeneratorSupport.intValue(errorObject["status"]).flatMap {
+            (400..<600).contains($0) ? $0 : nil
+        }
+        return GeneratorSupport.mapErrorPayload(
+            status: status,
+            message: combined,
+            fallbackProvider: "Anthropic stream error"
+        )
+    }
+}
+
+private extension GeneratorSupport.StreamStep where Event == RichGenerationEvent {
+    func mapToGenerationEvents() -> GeneratorSupport.StreamStep<GenerationEvent> {
+        let mapped = events.compactMap { event -> GenerationEvent? in
+            switch event {
+            case let .textDelta(text):
+                return .textDelta(text)
+            case let .finished(usage):
+                return .finished(usage)
+            case .toolCallDelta, .toolCallCompleted:
+                return nil
+            }
+        }
+        return .init(events: mapped, isDone: isDone)
+    }
+}
