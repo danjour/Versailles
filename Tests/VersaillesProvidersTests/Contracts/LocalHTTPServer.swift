@@ -12,6 +12,14 @@ final class LocalHTTPServer: @unchecked Sendable {
         var description: String
     }
 
+    private static let streamType: Int32 = {
+        #if canImport(Darwin)
+        return SOCK_STREAM
+        #else
+        return Int32(SOCK_STREAM.rawValue)
+        #endif
+    }()
+
     private let listenSocket: Int32
     private let lock = NSLock()
     private var stopping = false
@@ -20,7 +28,7 @@ final class LocalHTTPServer: @unchecked Sendable {
     let port: UInt16
 
     init() throws {
-        let socketFD = socket(AF_INET, SOCK_STREAM, 0)
+        let socketFD = socket(AF_INET, Self.streamType, 0)
         guard socketFD >= 0 else { throw SocketError(description: "socket() failed") }
         listenSocket = socketFD
 
@@ -102,7 +110,7 @@ final class LocalHTTPServer: @unchecked Sendable {
 
     /// Connects once to the listener so a portable blocking `accept` can observe `stopping` and exit.
     private func wakeListener() {
-        let wakeSocket = socket(AF_INET, SOCK_STREAM, 0)
+        let wakeSocket = socket(AF_INET, Self.streamType, 0)
         guard wakeSocket >= 0 else { return }
         var address = sockaddr_in()
         #if canImport(Darwin)
