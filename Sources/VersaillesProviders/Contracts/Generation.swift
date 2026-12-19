@@ -1,0 +1,87 @@
+import Foundation
+import VersaillesCore
+
+/// One part of a chat message.
+public enum ContentPart: Hashable, Codable, Sendable {
+    case text(String)
+    case image(ImagePayload)
+}
+
+/// The role of one chat message.
+public enum ChatRole: String, CaseIterable, Hashable, Codable, Sendable {
+    case system
+    case user
+    case assistant
+}
+
+/// One message in a text-generation conversation.
+public struct ChatMessage: Hashable, Codable, Sendable {
+    public var role: ChatRole
+    public var content: [ContentPart]
+
+    public init(role: ChatRole, content: [ContentPart]) {
+        self.role = role
+        self.content = content
+    }
+}
+
+/// A text-generation request; planners use canonical action lines rather than tool calling in v1.
+public struct GenerationRequest: Hashable, Codable, Sendable {
+    public var messages: [ChatMessage]
+    public var modelOverride: String?
+    public var maxOutputTokens: Int?
+    public var temperature: Double?
+    public var reasoningEffort: String?
+    public var stopSequences: [String]
+
+    public init(
+        messages: [ChatMessage],
+        modelOverride: String? = nil,
+        maxOutputTokens: Int? = nil,
+        temperature: Double? = nil,
+        reasoningEffort: String? = nil,
+        stopSequences: [String] = []
+    ) {
+        self.messages = messages
+        self.modelOverride = modelOverride
+        self.maxOutputTokens = maxOutputTokens
+        self.temperature = temperature
+        self.reasoningEffort = reasoningEffort
+        self.stopSequences = stopSequences
+    }
+}
+
+/// Usage and timing accounting for a completed generation.
+public struct GenerationUsage: Hashable, Codable, Sendable {
+    public var model: String
+    public var inputTokens: Int?
+    public var outputTokens: Int?
+    public var timeToFirstToken: Duration?
+    public var total: Duration
+
+    public init(
+        model: String,
+        inputTokens: Int? = nil,
+        outputTokens: Int? = nil,
+        timeToFirstToken: Duration? = nil,
+        total: Duration
+    ) {
+        self.model = model
+        self.inputTokens = inputTokens
+        self.outputTokens = outputTokens
+        self.timeToFirstToken = timeToFirstToken
+        self.total = total
+    }
+}
+
+/// One streaming generation event.
+public enum GenerationEvent: Hashable, Codable, Sendable {
+    case textDelta(String)
+    case finished(GenerationUsage)
+}
+
+/// A provider that streams generated text.
+public protocol GeneratorProvider: Provider {
+    /// Starts a generation; cancelling the consuming task cancels the HTTP request.
+    func generate(_ request: GenerationRequest) -> AsyncThrowingStream<GenerationEvent, Error>
+}

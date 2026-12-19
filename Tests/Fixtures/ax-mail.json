@@ -1,0 +1,1024 @@
+{
+  "app": {
+    "bundleID": "com.apple.mail",
+    "name": "Mail",
+    "pid": 431
+  },
+  "windowTitle": "Caixa de Entrada — 12 mensagens não lidas",
+  "elements": [
+    {
+      "id": "e1",
+      "role": "window",
+      "rawRole": "AXWindow",
+      "frame": {
+        "origin": {
+          "x": 80,
+          "y": 40
+        },
+        "size": {
+          "width": 1120,
+          "height": 760
+        }
+      },
+      "isEnabled": true,
+      "isFocused": false,
+      "isSelected": false,
+      "actions": [],
+      "depth": 0,
+      "title": "Caixa de Entrada — Mail"
+    },
+    {
+      "id": "e2",
+      "role": "toolbar",
+      "rawRole": "AXToolbar",
+      "frame": {
+        "origin": {
+          "x": 80,
+          "y": 40
+        },
+        "size": {
+          "width": 1120,
+          "height": 58
+        }
+      },
+      "isEnabled": true,
+      "isFocused": false,
+      "isSelected": false,
+      "actions": [],
+      "depth": 1,
+      "parent": "e1"
+    },
+    {
+      "id": "e3",
+      "role": "button",
+      "rawRole": "AXButton",
+      "frame": {
+        "origin": {
+          "x": 96,
+          "y": 52
+        },
+        "size": {
+          "width": 34,
+          "height": 28
+        }
+      },
+      "isEnabled": true,
+      "isFocused": false,
+      "isSelected": false,
+      "actions": [
+        "AXPress"
+      ],
+      "depth": 2,
+      "parent": "e2",
+      "title": "Nova mensagem",
+      "label": "Criar nova mensagem"
+    },
+    {
+      "id": "e4",
+      "role": "button",
+      "rawRole": "AXButton",
+      "frame": {
+        "origin": {
+          "x": 136,
+          "y": 52
+        },
+        "size": {
+          "width": 34,
+          "height": 28
+        }
+      },
+      "isEnabled": true,
+      "isFocused": false,
+      "isSelected": false,
+      "actions": [
+        "AXPress"
+      ],
+      "depth": 2,
+      "parent": "e2",
+      "title": "Responder"
+    },
+    {
+      "id": "e5",
+      "role": "button",
+      "rawRole": "AXButton",
+      "frame": {
+        "origin": {
+          "x": 176,
+          "y": 52
+        },
+        "size": {
+          "width": 34,
+          "height": 28
+        }
+      },
+      "isEnabled": true,
+      "isFocused": false,
+      "isSelected": false,
+      "actions": [
+        "AXPress"
+      ],
+      "depth": 2,
+      "parent": "e2",
+      "title": "Responder a todos"
+    },
+    {
+      "id": "e6",
+      "role": "button",
+      "rawRole": "AXButton",
+      "frame": {
+        "origin": {
+          "x": 216,
+          "y": 52
+        },
+        "size": {
+          "width": 34,
+          "height": 28
+        }
+      },
+      "isEnabled": true,
+      "isFocused": false,
+      "isSelected": false,
+      "actions": [
+        "AXPress"
+      ],
+      "depth": 2,
+      "parent": "e2",
+      "title": "Encaminhar"
+    },
+    {
+      "id": "e7",
+      "role": "button",
+      "rawRole": "AXButton",
+      "frame": {
+        "origin": {
+          "x": 256,
+          "y": 52
+        },
+        "size": {
+          "width": 34,
+          "height": 28
+        }
+      },
+      "isEnabled": true,
+      "isFocused": false,
+      "isSelected": false,
+      "actions": [
+        "AXPress"
+      ],
+      "depth": 2,
+      "parent": "e2",
+      "title": "Apagar"
+    },
+    {
+      "id": "e8",
+      "role": "button",
+      "rawRole": "AXButton",
+      "frame": {
+        "origin": {
+          "x": 296,
+          "y": 52
+        },
+        "size": {
+          "width": 34,
+          "height": 28
+        }
+      },
+      "isEnabled": true,
+      "isFocused": false,
+      "isSelected": false,
+      "actions": [
+        "AXPress"
+      ],
+      "depth": 2,
+      "parent": "e2",
+      "title": "Arquivar"
+    },
+    {
+      "id": "e9",
+      "role": "button",
+      "rawRole": "AXButton",
+      "frame": {
+        "origin": {
+          "x": 336,
+          "y": 52
+        },
+        "size": {
+          "width": 34,
+          "height": 28
+        }
+      },
+      "isEnabled": true,
+      "isFocused": false,
+      "isSelected": false,
+      "actions": [
+        "AXPress"
+      ],
+      "depth": 2,
+      "parent": "e2",
+      "title": "Lixo"
+    },
+    {
+      "id": "e10",
+      "role": "popUpButton",
+      "rawRole": "AXPopUpButton",
+      "frame": {
+        "origin": {
+          "x": 392,
+          "y": 52
+        },
+        "size": {
+          "width": 130,
+          "height": 28
+        }
+      },
+      "isEnabled": true,
+      "isFocused": false,
+      "isSelected": false,
+      "actions": [
+        "AXPress"
+      ],
+      "depth": 2,
+      "parent": "e2",
+      "title": "Caixa de Entrada"
+    },
+    {
+      "id": "e11",
+      "role": "textField",
+      "rawRole": "AXTextField",
+      "frame": {
+        "origin": {
+          "x": 910,
+          "y": 52
+        },
+        "size": {
+          "width": 260,
+          "height": 28
+        }
+      },
+      "isEnabled": true,
+      "isFocused": true,
+      "isSelected": false,
+      "actions": [
+        "AXConfirm"
+      ],
+      "depth": 2,
+      "parent": "e2",
+      "placeholder": "Buscar no Mail"
+    },
+    {
+      "id": "e12",
+      "role": "group",
+      "rawRole": "AXGroup",
+      "frame": {
+        "origin": {
+          "x": 80,
+          "y": 98
+        },
+        "size": {
+          "width": 210,
+          "height": 702
+        }
+      },
+      "isEnabled": true,
+      "isFocused": false,
+      "isSelected": false,
+      "actions": [],
+      "depth": 1,
+      "parent": "e1",
+      "label": "Caixas de correio"
+    },
+    {
+      "id": "e13",
+      "role": "scrollArea",
+      "rawRole": "AXScrollArea",
+      "frame": {
+        "origin": {
+          "x": 80,
+          "y": 98
+        },
+        "size": {
+          "width": 210,
+          "height": 702
+        }
+      },
+      "isEnabled": true,
+      "isFocused": false,
+      "isSelected": false,
+      "actions": [],
+      "depth": 2,
+      "parent": "e12"
+    },
+    {
+      "id": "e14",
+      "role": "list",
+      "rawRole": "AXOutline",
+      "frame": {
+        "origin": {
+          "x": 84,
+          "y": 102
+        },
+        "size": {
+          "width": 202,
+          "height": 690
+        }
+      },
+      "isEnabled": true,
+      "isFocused": false,
+      "isSelected": false,
+      "actions": [],
+      "depth": 3,
+      "parent": "e13",
+      "label": "Caixas"
+    },
+    {
+      "id": "e15",
+      "role": "row",
+      "rawRole": "AXRow",
+      "frame": {
+        "origin": {
+          "x": 88,
+          "y": 106
+        },
+        "size": {
+          "width": 194,
+          "height": 26
+        }
+      },
+      "isEnabled": true,
+      "isFocused": false,
+      "isSelected": true,
+      "actions": [
+        "AXPress"
+      ],
+      "depth": 4,
+      "parent": "e14",
+      "title": "Caixa de Entrada"
+    },
+    {
+      "id": "e16",
+      "role": "staticText",
+      "rawRole": "AXStaticText",
+      "frame": {
+        "origin": {
+          "x": 102,
+          "y": 110
+        },
+        "size": {
+          "width": 140,
+          "height": 18
+        }
+      },
+      "isEnabled": true,
+      "isFocused": false,
+      "isSelected": false,
+      "actions": [],
+      "depth": 5,
+      "parent": "e15",
+      "value": "Caixa de Entrada"
+    },
+    {
+      "id": "e17",
+      "role": "staticText",
+      "rawRole": "AXStaticText",
+      "frame": {
+        "origin": {
+          "x": 246,
+          "y": 110
+        },
+        "size": {
+          "width": 28,
+          "height": 18
+        }
+      },
+      "isEnabled": true,
+      "isFocused": false,
+      "isSelected": false,
+      "actions": [],
+      "depth": 5,
+      "parent": "e15",
+      "value": "12"
+    },
+    {
+      "id": "e18",
+      "role": "row",
+      "rawRole": "AXRow",
+      "frame": {
+        "origin": {
+          "x": 88,
+          "y": 132
+        },
+        "size": {
+          "width": 194,
+          "height": 26
+        }
+      },
+      "isEnabled": true,
+      "isFocused": false,
+      "isSelected": false,
+      "actions": [
+        "AXPress"
+      ],
+      "depth": 4,
+      "parent": "e14",
+      "title": "VIP"
+    },
+    {
+      "id": "e19",
+      "role": "staticText",
+      "rawRole": "AXStaticText",
+      "frame": {
+        "origin": {
+          "x": 102,
+          "y": 136
+        },
+        "size": {
+          "width": 140,
+          "height": 18
+        }
+      },
+      "isEnabled": true,
+      "isFocused": false,
+      "isSelected": false,
+      "actions": [],
+      "depth": 5,
+      "parent": "e18",
+      "value": "VIP"
+    },
+    {
+      "id": "e20",
+      "role": "row",
+      "rawRole": "AXRow",
+      "frame": {
+        "origin": {
+          "x": 88,
+          "y": 158
+        },
+        "size": {
+          "width": 194,
+          "height": 26
+        }
+      },
+      "isEnabled": true,
+      "isFocused": false,
+      "isSelected": false,
+      "actions": [
+        "AXPress"
+      ],
+      "depth": 4,
+      "parent": "e14",
+      "title": "Enviados"
+    },
+    {
+      "id": "e21",
+      "role": "staticText",
+      "rawRole": "AXStaticText",
+      "frame": {
+        "origin": {
+          "x": 102,
+          "y": 162
+        },
+        "size": {
+          "width": 140,
+          "height": 18
+        }
+      },
+      "isEnabled": true,
+      "isFocused": false,
+      "isSelected": false,
+      "actions": [],
+      "depth": 5,
+      "parent": "e20",
+      "value": "Enviados"
+    },
+    {
+      "id": "e22",
+      "role": "row",
+      "rawRole": "AXRow",
+      "frame": {
+        "origin": {
+          "x": 88,
+          "y": 184
+        },
+        "size": {
+          "width": 194,
+          "height": 26
+        }
+      },
+      "isEnabled": true,
+      "isFocused": false,
+      "isSelected": false,
+      "actions": [
+        "AXPress"
+      ],
+      "depth": 4,
+      "parent": "e14",
+      "title": "Rascunhos"
+    },
+    {
+      "id": "e23",
+      "role": "staticText",
+      "rawRole": "AXStaticText",
+      "frame": {
+        "origin": {
+          "x": 102,
+          "y": 188
+        },
+        "size": {
+          "width": 140,
+          "height": 18
+        }
+      },
+      "isEnabled": true,
+      "isFocused": false,
+      "isSelected": false,
+      "actions": [],
+      "depth": 5,
+      "parent": "e22",
+      "value": "Rascunhos"
+    },
+    {
+      "id": "e24",
+      "role": "group",
+      "rawRole": "AXGroup",
+      "frame": {
+        "origin": {
+          "x": 290,
+          "y": 98
+        },
+        "size": {
+          "width": 360,
+          "height": 702
+        }
+      },
+      "isEnabled": true,
+      "isFocused": false,
+      "isSelected": false,
+      "actions": [],
+      "depth": 1,
+      "parent": "e1",
+      "label": "Mensagens"
+    },
+    {
+      "id": "e25",
+      "role": "scrollArea",
+      "rawRole": "AXScrollArea",
+      "frame": {
+        "origin": {
+          "x": 290,
+          "y": 98
+        },
+        "size": {
+          "width": 360,
+          "height": 702
+        }
+      },
+      "isEnabled": true,
+      "isFocused": false,
+      "isSelected": false,
+      "actions": [],
+      "depth": 2,
+      "parent": "e24"
+    },
+    {
+      "id": "e26",
+      "role": "list",
+      "rawRole": "AXTable",
+      "frame": {
+        "origin": {
+          "x": 294,
+          "y": 102
+        },
+        "size": {
+          "width": 352,
+          "height": 690
+        }
+      },
+      "isEnabled": true,
+      "isFocused": false,
+      "isSelected": false,
+      "actions": [],
+      "depth": 3,
+      "parent": "e25",
+      "label": "Lista de mensagens"
+    },
+    {
+      "id": "e27",
+      "role": "row",
+      "rawRole": "AXRow",
+      "frame": {
+        "origin": {
+          "x": 298,
+          "y": 106
+        },
+        "size": {
+          "width": 344,
+          "height": 54
+        }
+      },
+      "isEnabled": true,
+      "isFocused": false,
+      "isSelected": true,
+      "actions": [
+        "AXPress"
+      ],
+      "depth": 4,
+      "parent": "e26"
+    },
+    {
+      "id": "e28",
+      "role": "cell",
+      "rawRole": "AXCell",
+      "frame": {
+        "origin": {
+          "x": 302,
+          "y": 110
+        },
+        "size": {
+          "width": 336,
+          "height": 22
+        }
+      },
+      "isEnabled": true,
+      "isFocused": false,
+      "isSelected": false,
+      "actions": [],
+      "depth": 5,
+      "parent": "e27"
+    },
+    {
+      "id": "e29",
+      "role": "staticText",
+      "rawRole": "AXStaticText",
+      "frame": {
+        "origin": {
+          "x": 306,
+          "y": 112
+        },
+        "size": {
+          "width": 260,
+          "height": 18
+        }
+      },
+      "isEnabled": true,
+      "isFocused": false,
+      "isSelected": false,
+      "actions": [],
+      "depth": 6,
+      "parent": "e28",
+      "value": "Gabriel — Orçamento do Versailles"
+    },
+    {
+      "id": "e30",
+      "role": "cell",
+      "rawRole": "AXCell",
+      "frame": {
+        "origin": {
+          "x": 302,
+          "y": 132
+        },
+        "size": {
+          "width": 336,
+          "height": 20
+        }
+      },
+      "isEnabled": true,
+      "isFocused": false,
+      "isSelected": false,
+      "actions": [],
+      "depth": 5,
+      "parent": "e27"
+    },
+    {
+      "id": "e31",
+      "role": "staticText",
+      "rawRole": "AXStaticText",
+      "frame": {
+        "origin": {
+          "x": 306,
+          "y": 134
+        },
+        "size": {
+          "width": 310,
+          "height": 16
+        }
+      },
+      "isEnabled": true,
+      "isFocused": false,
+      "isSelected": false,
+      "actions": [],
+      "depth": 6,
+      "parent": "e30",
+      "value": "Pode validar o imac2 ainda hoje?"
+    },
+    {
+      "id": "e32",
+      "role": "row",
+      "rawRole": "AXRow",
+      "frame": {
+        "origin": {
+          "x": 298,
+          "y": 160
+        },
+        "size": {
+          "width": 344,
+          "height": 54
+        }
+      },
+      "isEnabled": true,
+      "isFocused": false,
+      "isSelected": false,
+      "actions": [
+        "AXPress"
+      ],
+      "depth": 4,
+      "parent": "e26"
+    },
+    {
+      "id": "e33",
+      "role": "cell",
+      "rawRole": "AXCell",
+      "frame": {
+        "origin": {
+          "x": 302,
+          "y": 164
+        },
+        "size": {
+          "width": 336,
+          "height": 22
+        }
+      },
+      "isEnabled": true,
+      "isFocused": false,
+      "isSelected": false,
+      "actions": [],
+      "depth": 5,
+      "parent": "e32"
+    },
+    {
+      "id": "e34",
+      "role": "staticText",
+      "rawRole": "AXStaticText",
+      "frame": {
+        "origin": {
+          "x": 306,
+          "y": 166
+        },
+        "size": {
+          "width": 270,
+          "height": 18
+        }
+      },
+      "isEnabled": true,
+      "isFocused": false,
+      "isSelected": false,
+      "actions": [],
+      "depth": 6,
+      "parent": "e33",
+      "value": "GitHub — CI verde no Linux"
+    },
+    {
+      "id": "e35",
+      "role": "cell",
+      "rawRole": "AXCell",
+      "frame": {
+        "origin": {
+          "x": 302,
+          "y": 186
+        },
+        "size": {
+          "width": 336,
+          "height": 20
+        }
+      },
+      "isEnabled": true,
+      "isFocused": false,
+      "isSelected": false,
+      "actions": [],
+      "depth": 5,
+      "parent": "e32"
+    },
+    {
+      "id": "e36",
+      "role": "staticText",
+      "rawRole": "AXStaticText",
+      "frame": {
+        "origin": {
+          "x": 306,
+          "y": 188
+        },
+        "size": {
+          "width": 310,
+          "height": 16
+        }
+      },
+      "isEnabled": true,
+      "isFocused": false,
+      "isSelected": false,
+      "actions": [],
+      "depth": 6,
+      "parent": "e35",
+      "value": "O workflow terminou com sucesso."
+    },
+    {
+      "id": "e37",
+      "role": "row",
+      "rawRole": "AXRow",
+      "frame": {
+        "origin": {
+          "x": 298,
+          "y": 214
+        },
+        "size": {
+          "width": 344,
+          "height": 54
+        }
+      },
+      "isEnabled": true,
+      "isFocused": false,
+      "isSelected": false,
+      "actions": [
+        "AXPress"
+      ],
+      "depth": 4,
+      "parent": "e26"
+    },
+    {
+      "id": "e38",
+      "role": "cell",
+      "rawRole": "AXCell",
+      "frame": {
+        "origin": {
+          "x": 302,
+          "y": 218
+        },
+        "size": {
+          "width": 336,
+          "height": 22
+        }
+      },
+      "isEnabled": true,
+      "isFocused": false,
+      "isSelected": false,
+      "actions": [],
+      "depth": 5,
+      "parent": "e37"
+    },
+    {
+      "id": "e39",
+      "role": "staticText",
+      "rawRole": "AXStaticText",
+      "frame": {
+        "origin": {
+          "x": 306,
+          "y": 220
+        },
+        "size": {
+          "width": 260,
+          "height": 18
+        }
+      },
+      "isEnabled": true,
+      "isFocused": false,
+      "isSelected": false,
+      "actions": [],
+      "depth": 6,
+      "parent": "e38",
+      "value": "Colbert — Resultados do benchmark"
+    },
+    {
+      "id": "e40",
+      "role": "cell",
+      "rawRole": "AXCell",
+      "frame": {
+        "origin": {
+          "x": 302,
+          "y": 240
+        },
+        "size": {
+          "width": 336,
+          "height": 20
+        }
+      },
+      "isEnabled": true,
+      "isFocused": false,
+      "isSelected": false,
+      "actions": [],
+      "depth": 5,
+      "parent": "e37"
+    },
+    {
+      "id": "e41",
+      "role": "staticText",
+      "rawRole": "AXStaticText",
+      "frame": {
+        "origin": {
+          "x": 306,
+          "y": 242
+        },
+        "size": {
+          "width": 310,
+          "height": 16
+        }
+      },
+      "isEnabled": true,
+      "isFocused": false,
+      "isSelected": false,
+      "actions": [],
+      "depth": 6,
+      "parent": "e40",
+      "value": "Jev agrupado ficou abaixo de 200 ms."
+    },
+    {
+      "id": "e42",
+      "role": "group",
+      "rawRole": "AXGroup",
+      "frame": {
+        "origin": {
+          "x": 650,
+          "y": 98
+        },
+        "size": {
+          "width": 550,
+          "height": 702
+        }
+      },
+      "isEnabled": true,
+      "isFocused": false,
+      "isSelected": false,
+      "actions": [],
+      "depth": 1,
+      "parent": "e1",
+      "label": "Pré-visualização"
+    },
+    {
+      "id": "e43",
+      "role": "scrollArea",
+      "rawRole": "AXScrollArea",
+      "frame": {
+        "origin": {
+          "x": 650,
+          "y": 98
+        },
+        "size": {
+          "width": 550,
+          "height": 702
+        }
+      },
+      "isEnabled": true,
+      "isFocused": false,
+      "isSelected": false,
+      "actions": [],
+      "depth": 2,
+      "parent": "e42"
+    },
+    {
+      "id": "e44",
+      "role": "staticText",
+      "rawRole": "AXStaticText",
+      "frame": {
+        "origin": {
+          "x": 670,
+          "y": 122
+        },
+        "size": {
+          "width": 420,
+          "height": 24
+        }
+      },
+      "isEnabled": true,
+      "isFocused": false,
+      "isSelected": false,
+      "actions": [],
+      "depth": 3,
+      "parent": "e43",
+      "value": "Orçamento do Versailles"
+    },
+    {
+      "id": "e45",
+      "role": "textArea",
+      "rawRole": "AXTextArea",
+      "frame": {
+        "origin": {
+          "x": 670,
+          "y": 158
+        },
+        "size": {
+          "width": 500,
+          "height": 590
+        }
+      },
+      "isEnabled": true,
+      "isFocused": false,
+      "isSelected": false,
+      "actions": [
+        "AXShowMenu"
+      ],
+      "depth": 3,
+      "parent": "e43",
+      "value": "Le Vau, valide os contratos no imac2 e reporte ao orquestrador."
+    }
+  ],
+  "capturedAt": "2026-12-19T01:00:00Z",
+  "truncated": false,
+  "focusedElement": "e11"
+}
