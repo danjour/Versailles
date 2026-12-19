@@ -1,0 +1,947 @@
+import AppKit
+import ApplicationServices
+import CoreFoundation
+import CoreGraphics
+import Foundation
+import VersaillesCore
+import VersaillesPlatform
+
+/// Performance measurements collected by `AXAccessibilityReader` for successful snapshots.
+public struct AccessibilitySnapshotPerformance: Hashable, Sendable {
+    /// Number of successful snapshot samples retained.
+    public var sampleCount: Int
+    /// Median snapshot latency in milliseconds.
+    public var p50Milliseconds: Double?
+    /// 95th-percentile snapshot latency in milliseconds.
+    public var p95Milliseconds: Double?
+    /// Most recent snapshot latency in milliseconds.
+    public var lastMilliseconds: Double?
+    /// Number of AX nodes scanned in the most recent snapshot.
+    public var lastScannedNodeCount: Int
+    /// Number of elements emitted in the most recent snapshot.
+    public var lastEmittedElementCount: Int
+    /// Whether the most recent snapshot was truncated.
+    public var lastTruncated: Bool
+
+    public init(
+        sampleCount: Int,
+        p50Milliseconds: Double?,
+        p95Milliseconds: Double?,
+        lastMilliseconds: Double?,
+        lastScannedNodeCount: Int,
+        lastEmittedElementCount: Int,
+        lastTruncated: Bool
+    ) {
+        self.sampleCount = sampleCount
+        self.p50Milliseconds = p50Milliseconds
+        self.p95Milliseconds = p95Milliseconds
+        self.lastMilliseconds = lastMilliseconds
+        self.lastScannedNodeCount = lastScannedNodeCount
+        self.lastEmittedElementCount = lastEmittedElementCount
+        self.lastTruncated = lastTruncated
+    }
+}
+
+/// Reads the macOS accessibility tree and performs accessibility actions.
+///
+/// The implementation separates platform access from pure role mapping, coordinate conversion and
+/// pruning. Element identifiers are deterministic (`e1`, `e2`, …) inside each depth-first snapshot;
+/// handles for those identifiers are replaced whenever a new snapshot is captured. Snapshot traversal
+/// has a configurable wall-clock budget, while every AX element receives a per-call messaging timeout.
+public final class AXAccessibilityReader: AccessibilityReader, @unchecked Sendable {
+    private struct SnapshotMeasurement: Sendable {
+        var milliseconds: Double
+        var scannedNodes: Int
+        var emittedElements: Int
+        var truncated: Bool
+    }
+
+    private struct ReaderState {
+        var handles: [ElementID: AXUIElement] = [:]
+        var latestSnapshot: AccessibilitySnapshot?
+        var nextHitIndex: UInt64 = 0
+        var measurements: [SnapshotMeasurement] = []
+        var changeCenter: AccessibilityChangeCenter?
+    }
+
+    private struct TraversalResult {
+        var drafts: [AccessibilityDraftElement]
+        var handles: [ElementID: AXUIElement]
+        var scannedNodes: Int
+        var truncated: Bool
+        var elapsedMilliseconds: Double
+    }
+
+    private struct StackItem {
+        var element: AXUIElement
+        var depth: Int
+        var parent: ElementID?
+    }
+
+    private let state = MacLockedState(ReaderState())
+    private let snapshotCriticalSection = SynchronousCriticalSection()
+    private let snapshotTimeBudgetNanos: UInt64
+    private let axMessagingTimeout: Float
+    private let maximumScanNodes: Int
+    private let logSink: (any LogSink)?
+
+    var testingSnapshotTimeBudgetMilliseconds: Double {
+        Double(snapshotTimeBudgetNanos) / 1_000_000
+    }
+
+    var testingMaximumScanNodes: Int {
+        maximumScanNodes
+    }
+
+    /// Creates a reader.
+    ///
+    /// - Parameters:
+    ///   - snapshotTimeBudgetMilliseconds: wall-clock budget for one traversal, clamped between 10 ms
+    ///     and the phase ceiling of 150 ms;
+    ///   - axMessagingTimeoutSeconds: per-element AX messaging timeout, clamped between 0.02 s and 1 s;
+    ///   - maximumScanNodes: additional safety cap for pathological trees, clamped between 100 and
+    ///     the phase ceiling of 2,000 nodes;
+    ///   - logSink: optional destination for diagnostics about otherwise silent change-stream outcomes.
+    public init(
+        snapshotTimeBudgetMilliseconds: Double = 150,
+        axMessagingTimeoutSeconds: Float = 0.08,
+        maximumScanNodes: Int = 2_000,
+        logSink: (any LogSink)? = nil
+    ) {
+        let budgetMilliseconds = AccessibilitySnapshotLimits.clampedTimeBudgetMilliseconds(snapshotTimeBudgetMilliseconds)
+        self.snapshotTimeBudgetNanos = UInt64(budgetMilliseconds * 1_000_000)
+        self.axMessagingTimeout = min(1.0, max(0.02, axMessagingTimeoutSeconds))
+        self.maximumScanNodes = AccessibilitySnapshotLimits.clampedMaximumScanNodes(maximumScanNodes)
+        self.logSink = logSink
+    }
+
+    deinit {
+        let center = state.read { $0.changeCenter }
+        center?.stop()
+    }
+
+    public func frontmostApplication() async throws -> AppRef? {
+        if let app = await Self.frontmostApplicationInfo() {
+            return app
+        }
+
+        let systemWide = AXUIElementCreateSystemWide()
+        applyMessagingTimeout(to: systemWide)
+        var focusedApplicationValue: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(
+            systemWide,
+            "AXFocusedApplication" as CFString,
+            &focusedApplicationValue
+        ) == .success,
+              let focusedApplicationValue,
+              CFGetTypeID(focusedApplicationValue) == AXUIElementGetTypeID() else {
+            return nil
+        }
+        let focusedApplication = focusedApplicationValue as! AXUIElement
+        applyMessagingTimeout(to: focusedApplication)
+        var pid = pid_t(0)
+        guard AXUIElementGetPid(focusedApplication, &pid) == .success else { return nil }
+        return await applicationReference(forPID: pid)
+    }
+
+    public func snapshot(_ query: AccessibilityQuery) async throws -> AccessibilitySnapshot {
+        guard AXIsProcessTrusted() else {
+            throw VersaillesError.permissionDenied(.accessibility)
+        }
+        try validate(query)
+        let snapshotStartedNanos = DispatchTime.now().uptimeNanoseconds
+        let app = try await resolveApplication(query.app)
+
+        return snapshotCriticalSection.withLock {
+            let postProcessingReserve = min(
+                AccessibilitySnapshotLimits.postProcessingReserveNanoseconds,
+                snapshotTimeBudgetNanos / 10
+            )
+            let budget = AccessibilityTimeBudget(limitNanoseconds: snapshotTimeBudgetNanos - postProcessingReserve)
+            let applicationElement = AXUIElementCreateApplication(app.pid)
+            applyMessagingTimeout(to: applicationElement)
+            let attributes = AXAttributeReader(messagingTimeout: axMessagingTimeout, timeBudget: budget)
+
+            var selectionTruncated = false
+            let rootWindow: AXUIElement?
+            if budget.isExhausted() {
+                selectionTruncated = true
+                rootWindow = nil
+            } else {
+                rootWindow = selectRootWindow(applicationElement: applicationElement, attributes: attributes)
+                if budget.isExhausted() {
+                    selectionTruncated = true
+                }
+            }
+
+            guard let rootWindow else {
+                let empty = AccessibilitySnapshot(
+                    app: app,
+                    windowTitle: nil,
+                    elements: [],
+                    capturedAt: Date(),
+                    truncated: selectionTruncated,
+                    focusedElement: nil
+                )
+                state.withValue { value in
+                    value.handles.removeAll()
+                    value.latestSnapshot = empty
+                }
+                recordMeasurement(SnapshotMeasurement(
+                    milliseconds: Double(DispatchTime.now().uptimeNanoseconds - snapshotStartedNanos) / 1_000_000,
+                    scannedNodes: 0,
+                    emittedElements: 0,
+                    truncated: empty.truncated
+                ))
+                return empty
+            }
+
+            let capturedAt = Date()
+            let traversal = traverse(
+                root: rootWindow,
+                query: query,
+                attributes: attributes
+            )
+            let pruneResult = AccessibilityTreePruner.prune(
+                drafts: traversal.drafts,
+                query: query,
+                app: app
+            )
+
+            var truncated = traversal.truncated || pruneResult.truncated
+            var windowTitle: String?
+            if budget.isExhausted() {
+                truncated = true
+            } else {
+                windowTitle = attributes.string(rootWindow, "AXTitle")
+                if budget.isExhausted() {
+                    truncated = true
+                }
+            }
+
+            let snapshot = AccessibilitySnapshot(
+                app: app,
+                windowTitle: windowTitle,
+                elements: pruneResult.elements,
+                capturedAt: capturedAt,
+                truncated: truncated,
+                focusedElement: pruneResult.focusedElement
+            )
+
+            state.withValue { value in
+                value.handles = traversal.handles
+                value.latestSnapshot = snapshot
+            }
+            let snapshotElapsedNanos = DispatchTime.now().uptimeNanoseconds - snapshotStartedNanos
+            recordMeasurement(SnapshotMeasurement(
+                milliseconds: Double(snapshotElapsedNanos) / 1_000_000,
+                scannedNodes: traversal.scannedNodes,
+                emittedElements: snapshot.elements.count,
+                truncated: snapshot.truncated
+            ))
+            return snapshot
+        }
+    }
+
+    public func element(at point: Point) async throws -> ScreenElement? {
+        guard point.x.isFinite, point.y.isFinite else {
+            throw VersaillesError.invalidInput("Hit-test coordinates must be finite")
+        }
+        guard AXIsProcessTrusted() else {
+            throw VersaillesError.permissionDenied(.accessibility)
+        }
+
+        let systemWide = AXUIElementCreateSystemWide()
+        applyMessagingTimeout(to: systemWide)
+        var hit: AXUIElement?
+        let error = AXUIElementCopyElementAtPosition(
+            systemWide,
+            Float(point.x),
+            Float(point.y),
+            &hit
+        )
+        if error == .noValue {
+            return nil
+        }
+        guard error == .success else {
+            throw axError(error, operation: "hit test", element: nil)
+        }
+        guard let hit else { return nil }
+        applyMessagingTimeout(to: hit)
+
+        if let existing = existingElement(matching: hit) {
+            return existing
+        }
+
+        var pid = pid_t(0)
+        let app: AppRef?
+        if AXUIElementGetPid(hit, &pid) == .success {
+            app = await applicationReference(forPID: pid)
+        } else {
+            app = nil
+        }
+
+        let id = state.withValue { value -> ElementID in
+            value.nextHitIndex += 1
+            return ElementID(rawValue: "hit-\(value.nextHitIndex)")
+        }
+        let attributes = AXAttributeReader(messagingTimeout: axMessagingTimeout)
+        let draft = attributes.draft(element: hit, id: id, parent: nil, depth: 0)
+        let element = ScreenElement(
+            id: draft.id,
+            role: AccessibilityRoleMapper.role(rawRole: draft.rawRole),
+            rawRole: draft.rawRole,
+            subrole: draft.subrole,
+            title: draft.title,
+            label: draft.label,
+            value: draft.value,
+            placeholder: draft.placeholder,
+            help: draft.help,
+            frame: draft.frame,
+            isEnabled: draft.isEnabled,
+            isFocused: draft.isFocused,
+            isSelected: draft.isSelected,
+            actions: draft.actions,
+            parent: nil,
+            depth: 0,
+            app: app
+        )
+        state.withValue { $0.handles[id] = hit }
+        return element
+    }
+
+    public func perform(_ actionName: String, on element: ElementID) async throws {
+        guard AXIsProcessTrusted() else {
+            throw VersaillesError.permissionDenied(.accessibility)
+        }
+        guard !actionName.isEmpty else {
+            throw VersaillesError.invalidInput("Accessibility action name must not be empty")
+        }
+        let handle = try handle(for: element)
+        applyMessagingTimeout(to: handle)
+
+        var names: CFArray?
+        let copyError = AXUIElementCopyActionNames(handle, &names)
+        guard copyError == .success else {
+            throw axError(copyError, operation: "copy action names", element: element)
+        }
+        let actions = names as? [String] ?? []
+        guard actions.contains(actionName) else {
+            throw VersaillesError.invalidInput("Element \(element.rawValue) does not offer action \(actionName)")
+        }
+
+        let error = AXUIElementPerformAction(handle, actionName as CFString)
+        guard error == .success else {
+            throw axError(error, operation: "perform action \(actionName)", element: element)
+        }
+    }
+
+    public func setValue(_ value: String, on element: ElementID) async throws {
+        guard AXIsProcessTrusted() else {
+            throw VersaillesError.permissionDenied(.accessibility)
+        }
+        let handle = try handle(for: element)
+        try validateAttributeSettable(handle, "AXValue", element: element)
+        let error = AXUIElementSetAttributeValue(handle, "AXValue" as CFString, value as CFString)
+        guard error == .success else {
+            throw axError(error, operation: "set AXValue", element: element)
+        }
+    }
+
+    public func focus(_ element: ElementID) async throws {
+        guard AXIsProcessTrusted() else {
+            throw VersaillesError.permissionDenied(.accessibility)
+        }
+        let handle = try handle(for: element)
+        try validateAttributeSettable(handle, "AXFocused", element: element)
+        let error = AXUIElementSetAttributeValue(handle, "AXFocused" as CFString, kCFBooleanTrue)
+        guard error == .success else {
+            throw axError(error, operation: "set AXFocused", element: element)
+        }
+    }
+
+    public func changes(for app: AppRef?) -> AsyncStream<AccessibilityChange> {
+        guard AXIsProcessTrusted() else {
+            logSink?.log(
+                .warning,
+                category: "Accessibility",
+                "Returning an empty accessibility change stream because accessibility permission is not granted"
+            )
+            return AsyncStream { continuation in
+                continuation.finish()
+            }
+        }
+        return changeCenter().makeStream(for: app)
+    }
+
+    /// Returns aggregate latency measurements for successful snapshots.
+    public func snapshotPerformance() -> AccessibilitySnapshotPerformance {
+        state.read { value in
+            let durations = value.measurements.map(\.milliseconds).sorted()
+            let last = value.measurements.last
+            return AccessibilitySnapshotPerformance(
+                sampleCount: durations.count,
+                p50Milliseconds: percentile(0.50, in: durations),
+                p95Milliseconds: percentile(0.95, in: durations),
+                lastMilliseconds: last?.milliseconds,
+                lastScannedNodeCount: last?.scannedNodes ?? 0,
+                lastEmittedElementCount: last?.emittedElements ?? 0,
+                lastTruncated: last?.truncated ?? false
+            )
+        }
+    }
+
+    private func validate(_ query: AccessibilityQuery) throws {
+        guard query.maxElements >= 0 else {
+            throw VersaillesError.invalidInput("AccessibilityQuery.maxElements must be non-negative")
+        }
+        guard query.maxDepth >= 0 else {
+            throw VersaillesError.invalidInput("AccessibilityQuery.maxDepth must be non-negative")
+        }
+    }
+
+    private func resolveApplication(_ requested: AppRef?) async throws -> AppRef {
+        if let requested { return requested }
+        guard let frontmost = try await frontmostApplication() else {
+            throw VersaillesError.invalidInput("No frontmost application is available for an accessibility snapshot")
+        }
+        return frontmost
+    }
+
+    private func selectRootWindow(
+        applicationElement: AXUIElement,
+        attributes: AXAttributeReader
+    ) -> AXUIElement? {
+        if let focused = attributes.element(applicationElement, "AXFocusedWindow") {
+            return focused
+        }
+        if let main = attributes.element(applicationElement, "AXMainWindow") {
+            return main
+        }
+        return attributes.elements(applicationElement, "AXWindows").first
+    }
+
+    private func traverse(
+        root: AXUIElement,
+        query: AccessibilityQuery,
+        attributes: AXAttributeReader
+    ) -> TraversalResult {
+        let startedNanos = DispatchTime.now().uptimeNanoseconds
+        var stack = [StackItem(element: root, depth: 0, parent: nil)]
+        var drafts: [AccessibilityDraftElement] = []
+        var handles: [ElementID: AXUIElement] = [:]
+        var scannedNodes = 0
+        var truncated = false
+        var ordinal = 0
+        var matchingElementCount = 0
+
+        while let item = stack.popLast() {
+            if (attributes.timeBudget?.isExhausted() ?? false) || scannedNodes >= maximumScanNodes {
+                truncated = true
+                break
+            }
+
+            scannedNodes += 1
+            ordinal += 1
+            let id = ElementID(rawValue: "e\(ordinal)")
+            let read = attributes.draftRead(
+                element: item.element,
+                id: id,
+                parent: item.parent,
+                depth: item.depth,
+                actionPolicy: query.interactiveOnly ? .interactiveQuery : .all
+            )
+            drafts.append(read.draft)
+            handles[id] = item.element
+
+            if read.incomplete {
+                truncated = true
+                break
+            }
+            if AccessibilityTreePruner.includes(read.draft, in: query) {
+                matchingElementCount += 1
+                if matchingElementCount >= max(0, query.maxElements) {
+                    truncated = true
+                    break
+                }
+            }
+            guard item.depth < query.maxDepth else { continue }
+            if attributes.timeBudget?.isExhausted() ?? false {
+                truncated = true
+                break
+            }
+            let children: [AXUIElement]
+            if let batchedChildren = read.batchedChildren {
+                children = batchedChildren
+            } else {
+                children = attributes.children(of: item.element)
+                if attributes.timeBudget?.isExhausted() ?? false {
+                    truncated = true
+                    break
+                }
+            }
+            for child in children.reversed() {
+                stack.append(StackItem(element: child, depth: item.depth + 1, parent: id))
+            }
+        }
+
+        if !stack.isEmpty {
+            truncated = true
+        }
+
+        let elapsedNanos = DispatchTime.now().uptimeNanoseconds - startedNanos
+        return TraversalResult(
+            drafts: drafts,
+            handles: handles,
+            scannedNodes: scannedNodes,
+            truncated: truncated,
+            elapsedMilliseconds: Double(elapsedNanos) / 1_000_000
+        )
+    }
+
+    private func recordMeasurement(_ measurement: SnapshotMeasurement) {
+        state.withValue { value in
+            value.measurements.append(measurement)
+            if value.measurements.count > 200 {
+                value.measurements.removeFirst(value.measurements.count - 200)
+            }
+        }
+    }
+
+    private func percentile(_ percentile: Double, in sortedValues: [Double]) -> Double? {
+        guard !sortedValues.isEmpty else { return nil }
+        let index = max(0, min(sortedValues.count - 1, Int((percentile * Double(sortedValues.count)).rounded(.up)) - 1))
+        return sortedValues[index]
+    }
+
+    private func handle(for element: ElementID) throws -> AXUIElement {
+        guard let handle = state.read({ $0.handles[element] }) else {
+            throw VersaillesError.elementNotFound(element)
+        }
+        return handle
+    }
+
+    private func validateAttributeSettable(
+        _ handle: AXUIElement,
+        _ attribute: String,
+        element: ElementID
+    ) throws {
+        applyMessagingTimeout(to: handle)
+        var settable = DarwinBoolean(false)
+        let checkError = AXUIElementIsAttributeSettable(handle, attribute as CFString, &settable)
+        guard checkError == .success else {
+            throw axError(checkError, operation: "check whether \(attribute) is settable", element: element)
+        }
+        guard settable.boolValue else {
+            throw VersaillesError.invalidInput("Attribute \(attribute) is not settable on element \(element.rawValue)")
+        }
+    }
+
+    private func existingElement(matching hit: AXUIElement) -> ScreenElement? {
+        state.read { value in
+            for (id, handle) in value.handles where CFEqual(handle, hit) {
+                return value.latestSnapshot?.elements.first { $0.id == id }
+            }
+            return nil
+        }
+    }
+
+    private func changeCenter() -> AccessibilityChangeCenter {
+        state.withValue { value in
+            if let center = value.changeCenter { return center }
+            let center = AccessibilityChangeCenter(logSink: logSink)
+            value.changeCenter = center
+            return center
+        }
+    }
+
+    private func applyMessagingTimeout(to element: AXUIElement) {
+        _ = AXUIElementSetMessagingTimeout(element, axMessagingTimeout)
+    }
+
+    private static func frontmostApplicationInfo() async -> AppRef? {
+        await MainActor.run {
+            guard let application = NSWorkspace.shared.frontmostApplication else { return nil }
+            let pid = application.processIdentifier
+            return AppRef(
+                bundleID: application.bundleIdentifier,
+                name: application.localizedName ?? application.bundleIdentifier ?? "pid \(pid)",
+                pid: pid
+            )
+        }
+    }
+
+    private func applicationReference(forPID pid: pid_t) async -> AppRef {
+        await MainActor.run {
+            guard let application = NSRunningApplication(processIdentifier: pid) else {
+                return AppRef(bundleID: nil, name: "pid \(pid)", pid: pid)
+            }
+            return AppRef(
+                bundleID: application.bundleIdentifier,
+                name: application.localizedName ?? application.bundleIdentifier ?? "pid \(pid)",
+                pid: pid
+            )
+        }
+    }
+
+    private func axError(
+        _ error: AXError,
+        operation: String,
+        element: ElementID?
+    ) -> VersaillesError {
+        switch error {
+        case .apiDisabled:
+            return .permissionDenied(.accessibility)
+        case .cannotComplete:
+            return .timeout
+        case .invalidUIElement:
+            if let element { return .elementNotFound(element) }
+            return .invalidInput("AX \(operation) failed because the element is invalid")
+        case .actionUnsupported, .attributeUnsupported, .notImplemented, .noValue:
+            return .invalidInput("AX \(operation) is unsupported")
+        default:
+            return .invalidInput("AX \(operation) failed with error \(error.rawValue)")
+        }
+    }
+}
+
+/// One budget-aware AX attribute read.
+struct AXAttributeCopyResult {
+    var value: CFTypeRef?
+    var error: AXError?
+    var skippedForBudget: Bool
+}
+
+/// A draft element plus a flag indicating that the time budget cut part of its reads short.
+struct AccessibilityDraftRead {
+    var draft: AccessibilityDraftElement
+    var incomplete: Bool
+    var batchedChildren: [AXUIElement]?
+}
+
+/// Controls when the extra AX round trip for action names is worthwhile.
+enum AccessibilityActionReadPolicy {
+    case all
+    case interactiveQuery
+
+    func shouldReadActions(rawRole: String?) -> Bool {
+        switch self {
+        case .all:
+            return true
+        case .interactiveQuery:
+            if AccessibilityRoleMapper.interactiveRoles.contains(AccessibilityRoleMapper.role(rawRole: rawRole)) {
+                return true
+            }
+            switch rawRole {
+            case "AXStaticText", "AXImage", "AXColumn", "AXScrollBar", "AXSplitter", "AXValueIndicator":
+                return false
+            default:
+                return true
+            }
+        }
+    }
+}
+
+/// Synchronous, side-effect-only access to AX attributes for one traversal.
+struct AXAttributeReader {
+    let messagingTimeout: Float
+    let timeBudget: AccessibilityTimeBudget?
+
+    init(messagingTimeout: Float, timeBudget: AccessibilityTimeBudget? = nil) {
+        self.messagingTimeout = messagingTimeout
+        self.timeBudget = timeBudget
+    }
+
+    @discardableResult
+    private func applyBudgetedTimeout(to element: AXUIElement) -> Bool {
+        let timeout: Float?
+        if let timeBudget {
+            timeout = timeBudget.timeoutSeconds(defaultTimeout: messagingTimeout)
+        } else {
+            timeout = messagingTimeout
+        }
+        guard let timeout else { return false }
+        _ = AXUIElementSetMessagingTimeout(element, timeout)
+        return true
+    }
+
+    private func budgetExhausted() -> Bool {
+        timeBudget?.isExhausted() ?? false
+    }
+
+    func copyAttributeResult(_ element: AXUIElement, _ attribute: String) -> AXAttributeCopyResult {
+        guard applyBudgetedTimeout(to: element) else {
+            return AXAttributeCopyResult(value: nil, error: nil, skippedForBudget: true)
+        }
+        var value: CFTypeRef?
+        let error = AXUIElementCopyAttributeValue(element, attribute as CFString, &value)
+        guard error == .success else {
+            return AXAttributeCopyResult(value: nil, error: error, skippedForBudget: false)
+        }
+        return AXAttributeCopyResult(value: value, error: nil, skippedForBudget: false)
+    }
+
+    func copyAttribute(_ element: AXUIElement, _ attribute: String) -> CFTypeRef? {
+        copyAttributeResult(element, attribute).value
+    }
+
+    func element(_ element: AXUIElement, _ attribute: String) -> AXUIElement? {
+        guard let value = copyAttribute(element, attribute),
+              CFGetTypeID(value) == AXUIElementGetTypeID() else {
+            return nil
+        }
+        let child = value as! AXUIElement
+        _ = AXUIElementSetMessagingTimeout(child, messagingTimeout)
+        return child
+    }
+
+    /// Returns an array when the attribute read succeeds, including a valid empty array,
+    /// and `nil` when the attribute is absent or the read fails.
+    func optionalElements(_ element: AXUIElement, _ attribute: String) -> [AXUIElement]? {
+        let result = copyAttributeResult(element, attribute)
+        guard !result.skippedForBudget,
+              result.error == nil,
+              let values = result.value as? [AXUIElement] else {
+            return nil
+        }
+        for value in values {
+            _ = AXUIElementSetMessagingTimeout(value, messagingTimeout)
+        }
+        return values
+    }
+
+    func elements(_ element: AXUIElement, _ attribute: String) -> [AXUIElement] {
+        optionalElements(element, attribute) ?? []
+    }
+
+    func string(_ element: AXUIElement, _ attribute: String) -> String? {
+        copyAttribute(element, attribute) as? String
+    }
+
+    func stringValue(_ element: AXUIElement, _ attribute: String) -> String? {
+        let value = copyAttribute(element, attribute)
+        if let string = value as? String { return string }
+        if let attributed = value as? NSAttributedString { return attributed.string }
+        if let number = value as? NSNumber { return number.stringValue }
+        if let url = value as? URL { return url.absoluteString }
+        return nil
+    }
+
+    func bool(_ element: AXUIElement, _ attribute: String, default defaultValue: Bool) -> Bool {
+        guard let number = copyAttribute(element, attribute) as? NSNumber else { return defaultValue }
+        return number.boolValue
+    }
+
+    func frame(of element: AXUIElement) -> Rect? {
+        guard let positionObject = copyAttribute(element, "AXPosition"),
+              CFGetTypeID(positionObject) == AXValueGetTypeID(),
+              let sizeObject = copyAttribute(element, "AXSize"),
+              CFGetTypeID(sizeObject) == AXValueGetTypeID() else {
+            return nil
+        }
+        let positionValue = positionObject as! AXValue
+        let sizeValue = sizeObject as! AXValue
+        var position = CGPoint.zero
+        var size = CGSize.zero
+        guard AXValueGetValue(positionValue, .cgPoint, &position),
+              AXValueGetValue(sizeValue, .cgSize, &size) else {
+            return nil
+        }
+        return AccessibilityGeometry.rect(position: position, size: size)
+    }
+
+    func actionNames(_ element: AXUIElement) -> [String] {
+        guard applyBudgetedTimeout(to: element) else { return [] }
+        var names: CFArray?
+        guard AXUIElementCopyActionNames(element, &names) == .success else { return [] }
+        return names as? [String] ?? []
+    }
+
+    func children(of element: AXUIElement) -> [AXUIElement] {
+        if let children = optionalElements(element, "AXChildren") {
+            return children
+        }
+        if budgetExhausted() { return [] }
+        if let visibleChildren = optionalElements(element, "AXVisibleChildren") {
+            return visibleChildren
+        }
+        if budgetExhausted() { return [] }
+        return optionalElements(element, "AXWindows") ?? []
+    }
+
+    private static let draftAttributes = [
+        "AXRole",
+        "AXSubrole",
+        "AXTitle",
+        "AXDescription",
+        "AXValue",
+        "AXPlaceholderValue",
+        "AXHelp",
+        "AXPosition",
+        "AXSize",
+        "AXEnabled",
+        "AXFocused",
+        "AXSelected",
+        "AXChildren",
+    ]
+
+    /// Copies the scalar attributes needed for one element in a single AX round trip.
+    func copyDraftAttributeValues(_ element: AXUIElement) -> [String: CFTypeRef]? {
+        guard applyBudgetedTimeout(to: element) else { return nil }
+        var rawValues: CFArray?
+        guard AXUIElementCopyMultipleAttributeValues(
+            element,
+            Self.draftAttributes as CFArray,
+            [],
+            &rawValues
+        ) == .success,
+              let objects = rawValues as? [CFTypeRef] else {
+            return nil
+        }
+
+        var values: [String: CFTypeRef] = [:]
+        for (index, attribute) in Self.draftAttributes.enumerated() where index < objects.count {
+            let object = objects[index]
+            guard isUsableBatchValue(object) else { continue }
+            values[attribute] = object
+        }
+        return values
+    }
+
+    private func isUsableBatchValue(_ object: CFTypeRef) -> Bool {
+        if CFGetTypeID(object) == CFNullGetTypeID() { return false }
+        guard CFGetTypeID(object) == AXValueGetTypeID() else { return true }
+        let axValue = object as! AXValue
+        return AXValueGetType(axValue) != .axError
+    }
+
+    private func string(from value: CFTypeRef?) -> String? {
+        value as? String
+    }
+
+    private func lossyString(from value: CFTypeRef?) -> String? {
+        if let string = value as? String { return string }
+        if let attributed = value as? NSAttributedString { return attributed.string }
+        if let number = value as? NSNumber { return number.stringValue }
+        if let url = value as? URL { return url.absoluteString }
+        return nil
+    }
+
+    private func bool(from value: CFTypeRef?, default defaultValue: Bool) -> Bool {
+        guard let number = value as? NSNumber else { return defaultValue }
+        return number.boolValue
+    }
+
+    private func frame(positionObject: CFTypeRef?, sizeObject: CFTypeRef?) -> Rect? {
+        guard let positionObject,
+              CFGetTypeID(positionObject) == AXValueGetTypeID(),
+              let sizeObject,
+              CFGetTypeID(sizeObject) == AXValueGetTypeID() else {
+            return nil
+        }
+        let positionValue = positionObject as! AXValue
+        let sizeValue = sizeObject as! AXValue
+        var position = CGPoint.zero
+        var size = CGSize.zero
+        guard AXValueGetValue(positionValue, .cgPoint, &position),
+              AXValueGetValue(sizeValue, .cgSize, &size) else {
+            return nil
+        }
+        return AccessibilityGeometry.rect(position: position, size: size)
+    }
+
+    func draft(
+        element: AXUIElement,
+        id: ElementID,
+        parent: ElementID?,
+        depth: Int
+    ) -> AccessibilityDraftElement {
+        draftRead(element: element, id: id, parent: parent, depth: depth).draft
+    }
+
+    func draftRead(
+        element: AXUIElement,
+        id: ElementID,
+        parent: ElementID?,
+        depth: Int,
+        actionPolicy: AccessibilityActionReadPolicy = .all
+    ) -> AccessibilityDraftRead {
+        var incomplete = false
+        var values: [String: CFTypeRef]?
+        if budgetExhausted() {
+            incomplete = true
+        } else {
+            values = copyDraftAttributeValues(element)
+            if budgetExhausted() {
+                incomplete = true
+            }
+        }
+
+        let rawRoleForPolicy = values.flatMap { string(from: $0["AXRole"]) }
+        let shouldReadActions = values == nil || actionPolicy.shouldReadActions(rawRole: rawRoleForPolicy)
+        let actions: [String]
+        if !shouldReadActions {
+            actions = []
+        } else if budgetExhausted() {
+            actions = []
+            incomplete = true
+        } else {
+            actions = actionNames(element)
+            if budgetExhausted() {
+                incomplete = true
+            }
+        }
+
+        if let values {
+            let batchedChildren = values["AXChildren"] as? [AXUIElement]
+            if let batchedChildren {
+                for child in batchedChildren {
+                    _ = AXUIElementSetMessagingTimeout(child, messagingTimeout)
+                }
+            }
+            return AccessibilityDraftRead(
+                draft: AccessibilityDraftElement(
+                    id: id,
+                    parent: parent,
+                    depth: depth,
+                    rawRole: string(from: values["AXRole"]) ?? "AXUnknown",
+                    subrole: string(from: values["AXSubrole"]),
+                    title: string(from: values["AXTitle"]),
+                    label: string(from: values["AXDescription"]),
+                    value: lossyString(from: values["AXValue"]),
+                    placeholder: lossyString(from: values["AXPlaceholderValue"]),
+                    help: string(from: values["AXHelp"]),
+                    frame: frame(positionObject: values["AXPosition"], sizeObject: values["AXSize"]),
+                    isEnabled: bool(from: values["AXEnabled"], default: true),
+                    isFocused: bool(from: values["AXFocused"], default: false),
+                    isSelected: bool(from: values["AXSelected"], default: false),
+                    actions: actions
+                ),
+                incomplete: incomplete,
+                batchedChildren: batchedChildren
+            )
+        }
+
+        let fallback = AccessibilityDraftElement(
+            id: id,
+            parent: parent,
+            depth: depth,
+            rawRole: string(element, "AXRole") ?? "AXUnknown",
+            subrole: string(element, "AXSubrole"),
+            title: string(element, "AXTitle"),
+            label: string(element, "AXDescription"),
+            value: stringValue(element, "AXValue"),
+            placeholder: stringValue(element, "AXPlaceholderValue"),
+            help: string(element, "AXHelp"),
+            frame: frame(of: element),
+            isEnabled: bool(element, "AXEnabled", default: true),
+            isFocused: bool(element, "AXFocused", default: false),
+            isSelected: bool(element, "AXSelected", default: false),
+            actions: actions
+        )
+        if budgetExhausted() {
+            incomplete = true
+        }
+        return AccessibilityDraftRead(draft: fallback, incomplete: incomplete, batchedChildren: nil)
+    }
+}

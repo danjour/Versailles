@@ -1,0 +1,199 @@
+import Foundation
+import VersaillesCore
+import VersaillesPlatform
+
+/// Pure mapping between raw platform accessibility roles and the normalized Versailles roles.
+enum AccessibilityRoleMapper {
+    static func role(rawRole: String?) -> ElementRole {
+        switch rawRole {
+        case "AXButton": return .button
+        case "AXLink": return .link
+        case "AXTextField": return .textField
+        case "AXTextArea": return .textArea
+        case "AXCheckBox": return .checkbox
+        case "AXRadioButton": return .radio
+        case "AXMenuItem": return .menuItem
+        case "AXMenu": return .menu
+        case "AXMenuBar": return .menuBar
+        case "AXTab": return .tab
+        case "AXList", "AXOutline", "AXTable": return .list
+        case "AXRow": return .row
+        case "AXCell": return .cell
+        case "AXImage": return .image
+        case "AXStaticText": return .staticText
+        case "AXWindow": return .window
+        case "AXGroup": return .group
+        case "AXToolbar": return .toolbar
+        case "AXScrollArea": return .scrollArea
+        case "AXPopUpButton": return .popUpButton
+        case "AXComboBox": return .comboBox
+        case "AXSlider", "AXIncrementor": return .slider
+        default: return .other
+        }
+    }
+
+    static let interactiveRoles: Set<ElementRole> = [
+        .button, .link, .textField, .textArea, .checkbox, .radio, .menuItem,
+        .menu, .menuBar, .tab, .popUpButton, .comboBox, .slider,
+    ]
+
+    static let meaningfulActions: Set<String> = [
+        "AXPress",
+        "AXIncrement",
+        "AXDecrement",
+        "AXConfirm",
+        "AXPick",
+        "AXRaise",
+        "AXShowMenu",
+        "AXScrollToVisible",
+    ]
+
+    static func isInteractive(rawRole: String?, actions: [String]) -> Bool {
+        interactiveRoles.contains(role(rawRole: rawRole)) ||
+        !Set(actions).isDisjoint(with: meaningfulActions)
+    }
+}
+
+/// A platform-neutral draft produced during traversal before filtering and snapshot materialization.
+struct AccessibilityDraftElement: Equatable, Sendable {
+    var id: ElementID
+    var parent: ElementID?
+    var depth: Int
+    var rawRole: String
+    var subrole: String?
+    var title: String?
+    var label: String?
+    var value: String?
+    var placeholder: String?
+    var help: String?
+    var frame: Rect?
+    var isEnabled: Bool
+    var isFocused: Bool
+    var isSelected: Bool
+    var actions: [String]
+
+    init(
+        id: ElementID,
+        parent: ElementID?,
+        depth: Int,
+        rawRole: String,
+        subrole: String? = nil,
+        title: String? = nil,
+        label: String? = nil,
+        value: String? = nil,
+        placeholder: String? = nil,
+        help: String? = nil,
+        frame: Rect? = nil,
+        isEnabled: Bool = true,
+        isFocused: Bool = false,
+        isSelected: Bool = false,
+        actions: [String] = []
+    ) {
+        self.id = id
+        self.parent = parent
+        self.depth = depth
+        self.rawRole = rawRole
+        self.subrole = subrole
+        self.title = title
+        self.label = label
+        self.value = value
+        self.placeholder = placeholder
+        self.help = help
+        self.frame = frame
+        self.isEnabled = isEnabled
+        self.isFocused = isFocused
+        self.isSelected = isSelected
+        self.actions = actions
+    }
+}
+
+/// The output of pure accessibility filtering before platform handles are attached.
+struct AccessibilityPruneResult: Equatable, Sendable {
+    var elements: [ScreenElement]
+    var truncated: Bool
+    var focusedElement: ElementID?
+}
+
+/// Pure filtering and pruning rules for accessibility snapshots.
+enum AccessibilityTreePruner {
+    static func prune(
+        drafts: [AccessibilityDraftElement],
+        query: AccessibilityQuery,
+        app: AppRef
+    ) -> AccessibilityPruneResult {
+        let elementCap = max(0, query.maxElements)
+        var selected: [AccessibilityDraftElement] = []
+        var truncated = false
+
+        for draft in drafts where draft.depth <= max(0, query.maxDepth) {
+            guard includes(draft, in: query) else { continue }
+
+            if selected.count < elementCap {
+                selected.append(draft)
+            } else {
+                truncated = true
+                break
+            }
+        }
+
+        let includedIDs = Set(selected.map(\.id))
+        var focusedElement: ElementID?
+        let elements = selected.map { draft -> ScreenElement in
+            if focusedElement == nil, draft.isFocused {
+                focusedElement = draft.id
+            }
+            return ScreenElement(
+                id: draft.id,
+                role: AccessibilityRoleMapper.role(rawRole: draft.rawRole),
+                rawRole: draft.rawRole,
+                subrole: draft.subrole,
+                title: draft.title,
+                label: draft.label,
+                value: draft.value,
+                placeholder: draft.placeholder,
+                help: draft.help,
+                frame: draft.frame,
+                isEnabled: draft.isEnabled,
+                isFocused: draft.isFocused,
+                isSelected: draft.isSelected,
+                actions: draft.actions,
+                parent: draft.parent.flatMap { includedIDs.contains($0) ? $0 : nil },
+                depth: draft.depth,
+                app: app
+            )
+        }
+
+        return AccessibilityPruneResult(
+            elements: elements,
+            truncated: truncated,
+            focusedElement: focusedElement
+        )
+    }
+
+    static func includes(_ draft: AccessibilityDraftElement, in query: AccessibilityQuery) -> Bool {
+        guard draft.depth <= max(0, query.maxDepth) else { return false }
+        guard query.includeOffscreen || hasVisibleFrame(draft.frame) else { return false }
+        if query.interactiveOnly,
+           !AccessibilityRoleMapper.isInteractive(rawRole: draft.rawRole, actions: draft.actions) {
+            return false
+        }
+        let normalizedRole = AccessibilityRoleMapper.role(rawRole: draft.rawRole)
+        if let roles = query.roles, !roles.contains(normalizedRole) {
+            return false
+        }
+        return true
+    }
+
+    static func hasVisibleFrame(_ frame: Rect?) -> Bool {
+        guard let frame,
+              frame.origin.x.isFinite,
+              frame.origin.y.isFinite,
+              frame.size.width.isFinite,
+              frame.size.height.isFinite,
+              frame.size.width > 0,
+              frame.size.height > 0 else {
+            return false
+        }
+        return true
+    }
+}

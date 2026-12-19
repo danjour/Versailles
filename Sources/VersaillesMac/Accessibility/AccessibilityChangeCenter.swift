@@ -1,0 +1,486 @@
+import AppKit
+import ApplicationServices
+import CoreFoundation
+import Foundation
+import VersaillesCore
+import VersaillesPlatform
+
+/// A run loop dedicated to accessibility observer sources.
+///
+/// AX observers only deliver notifications through a CoreFoundation run loop. A dedicated thread keeps
+/// that requirement out of the async consumer and works both in the app and in command-line tests.
+final class AccessibilityObserverRunLoop: @unchecked Sendable {
+    private let runLoopReference = MacLockedState<CFRunLoop?>(nil)
+    private let stopRequested = MacLockedState(false)
+    private let ready = DispatchSemaphore(value: 0)
+    private let finished = DispatchSemaphore(value: 0)
+    private let thread: Thread
+
+    init() {
+        let runLoopReference = self.runLoopReference
+        let ready = self.ready
+        let finished = self.finished
+        self.thread = Thread {
+            let runLoop = CFRunLoopGetCurrent()
+            runLoopReference.withValue { $0 = runLoop }
+            let timer = CFRunLoopTimerCreateWithHandler(
+                kCFAllocatorDefault,
+                CFAbsoluteTimeGetCurrent() + 3_600,
+                3_600,
+                0,
+                0
+            ) { _ in }
+            if let timer {
+                CFRunLoopAddTimer(runLoop, timer, .defaultMode)
+            }
+            ready.signal()
+            CFRunLoopRun()
+            finished.signal()
+        }
+        self.thread.name = "Versailles AX Observer RunLoop"
+        self.thread.qualityOfService = .utility
+        self.thread.start()
+        ready.wait()
+    }
+
+    deinit {
+        stop()
+    }
+
+    func perform(_ block: @escaping @Sendable () -> Void) {
+        guard let runLoop = runLoopReference.read({ $0 }) else { return }
+        CFRunLoopPerformBlock(runLoop, CFRunLoopMode.defaultMode.rawValue, block)
+        CFRunLoopWakeUp(runLoop)
+    }
+
+    func stop() {
+        stop(after: {})
+    }
+
+    func stop(after block: @escaping @Sendable () -> Void) {
+        let shouldStop = stopRequested.withValue { value -> Bool in
+            guard !value else { return false }
+            value = true
+            return true
+        }
+        guard shouldStop else { return }
+        perform {
+            block()
+            CFRunLoopStop(CFRunLoopGetCurrent())
+        }
+    }
+
+    func waitForStop(timeout: DispatchTime) -> Bool {
+        finished.wait(timeout: timeout) == .success
+    }
+}
+
+/// Context passed by pointer to each AX observer callback.
+final class AccessibilityObserverContext: @unchecked Sendable {
+    weak var center: AccessibilityChangeCenter?
+    let app: AppRef
+
+    init(center: AccessibilityChangeCenter, app: AppRef) {
+        self.center = center
+        self.app = app
+    }
+
+    func receive(element: AXUIElement, notification: String) {
+        guard let center else { return }
+        let kind = AccessibilityChangeCenter.kind(
+            forNotification: notification,
+            element: element
+        )
+        center.emit(AccessibilityChange(kind: kind, app: app, element: nil, at: Date()))
+    }
+}
+
+/// One installed AX observer for one application process.
+final class AccessibilityObservedApplication: @unchecked Sendable {
+    private static let notifications = [
+        "AXApplicationActivated",
+        "AXApplicationDeactivated",
+        "AXFocusedUIElementChanged",
+        "AXFocusedWindowChanged",
+        "AXMainWindowChanged",
+        "AXValueChanged",
+        "AXSelectedTextChanged",
+        "AXSelectedRowsChanged",
+        "AXSelectedCellsChanged",
+        "AXWindowCreated",
+        "AXDrawerCreated",
+        "AXSheetCreated",
+        "AXUIElementDestroyed",
+        "AXCreated",
+        "AXLayoutChanged",
+        "AXRowCountChanged",
+        "AXRowExpanded",
+        "AXRowCollapsed",
+        "AXWindowMoved",
+        "AXWindowResized",
+        "AXMoved",
+        "AXResized",
+        "AXTitleChanged",
+    ]
+
+    private let pid: pid_t
+    private let app: AppRef
+    private weak var center: AccessibilityChangeCenter?
+    private var observer: AXObserver?
+    private var refcon: UnsafeMutableRawPointer?
+
+    init(pid: pid_t, app: AppRef, center: AccessibilityChangeCenter) {
+        self.pid = pid
+        self.app = app
+        self.center = center
+    }
+
+    var isInstalled: Bool { observer != nil }
+
+    /// Installs the observer. This method must run on the observer run-loop thread.
+    func install() {
+        guard observer == nil, let center else { return }
+        var createdObserver: AXObserver?
+        guard AXObserverCreate(pid, accessibilityObserverCallback, &createdObserver) == .success,
+              let createdObserver else {
+            return
+        }
+
+        let applicationElement = AXUIElementCreateApplication(pid)
+        _ = AXUIElementSetMessagingTimeout(applicationElement, 0.1)
+        let context = AccessibilityObserverContext(center: center, app: app)
+        let contextPointer = Unmanaged.passRetained(context).toOpaque()
+        var registeredAny = false
+
+        for notification in Self.notifications {
+            let error = AXObserverAddNotification(
+                createdObserver,
+                applicationElement,
+                notification as CFString,
+                contextPointer
+            )
+            if error == .success || error == .notificationAlreadyRegistered {
+                registeredAny = true
+            }
+        }
+
+        guard registeredAny else {
+            Unmanaged<AccessibilityObserverContext>.fromOpaque(contextPointer).release()
+            return
+        }
+
+        CFRunLoopAddSource(
+            CFRunLoopGetCurrent(),
+            AXObserverGetRunLoopSource(createdObserver),
+            .defaultMode
+        )
+        self.observer = createdObserver
+        self.refcon = contextPointer
+    }
+
+    /// Invalidates the observer. This method must run on the observer run-loop thread.
+    func invalidate() {
+        if let observer {
+            CFRunLoopRemoveSource(
+                CFRunLoopGetCurrent(),
+                AXObserverGetRunLoopSource(observer),
+                .defaultMode
+            )
+        }
+        observer = nil
+        if let refcon {
+            Unmanaged<AccessibilityObserverContext>.fromOpaque(refcon).release()
+            self.refcon = nil
+        }
+    }
+}
+
+/// Fan-out center for best-effort AX change notifications.
+final class AccessibilityChangeCenter: @unchecked Sendable {
+    private struct Subscriber {
+        var app: AppRef?
+        var continuation: AsyncStream<AccessibilityChange>.Continuation
+    }
+
+    private struct State {
+        var subscribers: [UUID: Subscriber] = [:]
+        var observers: [pid_t: AccessibilityObservedApplication] = [:]
+        var allApplicationsSubscriberCount = 0
+        var refreshTask: Task<Void, Never>?
+        var stopped = false
+    }
+
+    private struct RemovalResult {
+        var removedAllSubscribers: Bool
+        var refreshTaskToCancel: Task<Void, Never>?
+    }
+
+    private struct StopResult {
+        var observers: [AccessibilityObservedApplication]
+        var continuations: [AsyncStream<AccessibilityChange>.Continuation]
+        var refreshTask: Task<Void, Never>?
+        var shouldStop: Bool
+    }
+
+    private let state = MacLockedState(State())
+    private let runLoop = AccessibilityObserverRunLoop()
+    private let logSink: (any LogSink)?
+
+    init(logSink: (any LogSink)? = nil) {
+        self.logSink = logSink
+    }
+
+    func stop() {
+        let result = state.withValue { value in
+            guard !value.stopped else {
+                return StopResult(observers: [], continuations: [], refreshTask: nil, shouldStop: false)
+            }
+            value.stopped = true
+            let observers = Array(value.observers.values)
+            value.observers.removeAll()
+            let continuations = value.subscribers.values.map(\.continuation)
+            value.subscribers.removeAll()
+            let refreshTask = value.refreshTask
+            value.refreshTask = nil
+            return StopResult(
+                observers: observers,
+                continuations: continuations,
+                refreshTask: refreshTask,
+                shouldStop: true
+            )
+        }
+        result.refreshTask?.cancel()
+        guard result.shouldStop else { return }
+        for continuation in result.continuations {
+            continuation.finish()
+        }
+        let observers = result.observers
+        runLoop.stop {
+            for observer in observers {
+                observer.invalidate()
+            }
+        }
+    }
+
+    func makeStream(for app: AppRef?) -> AsyncStream<AccessibilityChange> {
+        guard !state.read({ $0.stopped }) else {
+            return AsyncStream { continuation in
+                continuation.finish()
+            }
+        }
+        return AsyncStream(bufferingPolicy: .bufferingNewest(64)) { continuation in
+            let id = UUID()
+            let installTask = Task {
+                await self.addSubscriber(id: id, app: app, continuation: continuation)
+            }
+            continuation.onTermination = { _ in
+                installTask.cancel()
+                self.removeSubscriber(id)
+            }
+        }
+    }
+
+    func emit(_ change: AccessibilityChange) {
+        let subscribers = state.read { Array($0.subscribers.values) }
+        for subscriber in subscribers {
+            guard subscriber.app == nil || subscriber.app?.pid == change.app?.pid else { continue }
+            subscriber.continuation.yield(change)
+        }
+    }
+
+    private func addSubscriber(
+        id: UUID,
+        app: AppRef?,
+        continuation: AsyncStream<AccessibilityChange>.Continuation
+    ) async {
+        let accepted = state.withValue { value -> Bool in
+            guard !value.stopped else { return false }
+            value.subscribers[id] = Subscriber(app: app, continuation: continuation)
+            if app == nil {
+                value.allApplicationsSubscriberCount += 1
+            }
+            return true
+        }
+        guard accepted else {
+            continuation.finish()
+            return
+        }
+        let applications: [AppRef]
+        if let app {
+            applications = [app]
+        } else {
+            applications = await Self.runningApplications()
+        }
+        guard !Task.isCancelled else {
+            removeSubscriber(id)
+            return
+        }
+        installObservers(for: applications)
+        if app == nil {
+            startApplicationRefreshIfNeeded()
+        }
+    }
+
+    private func removeSubscriber(_ id: UUID) {
+        let result = state.withValue { value -> RemovalResult in
+            guard let removed = value.subscribers.removeValue(forKey: id) else {
+                return RemovalResult(removedAllSubscribers: false, refreshTaskToCancel: nil)
+            }
+            if removed.app == nil {
+                value.allApplicationsSubscriberCount = max(0, value.allApplicationsSubscriberCount - 1)
+            }
+            var taskToCancel: Task<Void, Never>?
+            if value.allApplicationsSubscriberCount == 0 {
+                taskToCancel = value.refreshTask
+                value.refreshTask = nil
+            }
+            return RemovalResult(
+                removedAllSubscribers: value.subscribers.isEmpty,
+                refreshTaskToCancel: taskToCancel
+            )
+        }
+        result.refreshTaskToCancel?.cancel()
+        guard result.removedAllSubscribers else { return }
+        let observers = state.withValue { value -> [AccessibilityObservedApplication] in
+            let all = Array(value.observers.values)
+            value.observers.removeAll()
+            return all
+        }
+        runLoop.perform {
+            for observer in observers {
+                observer.invalidate()
+            }
+        }
+    }
+
+    private func startApplicationRefreshIfNeeded() {
+        let needsRefresh = state.read { value in
+            value.allApplicationsSubscriberCount > 0 && value.refreshTask == nil
+        }
+        guard needsRefresh else { return }
+
+        let task = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self else { return }
+                let applications = await Self.runningApplications()
+                guard !Task.isCancelled else { return }
+                self.removeObserversForProcesses(notIn: Set(applications.map(\.pid)))
+                self.installObservers(for: applications)
+                do {
+                    try await Task.sleep(for: .seconds(3))
+                } catch {
+                    return
+                }
+            }
+        }
+
+        var cancelTask = false
+        state.withValue { value in
+            if value.allApplicationsSubscriberCount > 0 && value.refreshTask == nil {
+                value.refreshTask = task
+            } else {
+                cancelTask = true
+            }
+        }
+        if cancelTask {
+            task.cancel()
+        }
+    }
+
+    private func removeObserversForProcesses(notIn activePIDs: Set<pid_t>) {
+        let staleObservers = state.withValue { value -> [AccessibilityObservedApplication] in
+            let stalePIDs = value.observers.keys.filter { !activePIDs.contains($0) }
+            return stalePIDs.compactMap { value.observers.removeValue(forKey: $0) }
+        }
+        guard !staleObservers.isEmpty else { return }
+        runLoop.perform {
+            for observer in staleObservers {
+                observer.invalidate()
+            }
+        }
+    }
+
+    private func installObservers(for applications: [AppRef]) {
+        runLoop.perform {
+            for app in applications {
+                let pid = app.pid
+                let alreadyInstalled = self.state.read { $0.observers[pid] != nil }
+                guard !alreadyInstalled else { continue }
+                let observer = AccessibilityObservedApplication(pid: pid, app: app, center: self)
+                observer.install()
+                if observer.isInstalled {
+                    let keepInstalled = self.state.withValue { value -> Bool in
+                        guard !value.stopped else { return false }
+                        value.observers[pid] = observer
+                        return true
+                    }
+                    if !keepInstalled {
+                        observer.invalidate()
+                    }
+                } else {
+                    self.logSink?.log(
+                        .warning,
+                        category: "Accessibility",
+                        "Unable to install an accessibility observer for \(app.name) (pid \(pid)); the application may have exited"
+                    )
+                }
+            }
+        }
+    }
+
+    private static func runningApplications() async -> [AppRef] {
+        await MainActor.run {
+            NSWorkspace.shared.runningApplications.compactMap { application in
+                guard application.activationPolicy == .regular || application.activationPolicy == .accessory else {
+                    return nil
+                }
+                let pid = application.processIdentifier
+                return AppRef(
+                    bundleID: application.bundleIdentifier,
+                    name: application.localizedName ?? application.bundleIdentifier ?? "pid \(pid)",
+                    pid: pid
+                )
+            }
+        }
+    }
+
+    static func kind(forNotification notification: String, element: AXUIElement) -> AccessibilityChange.Kind {
+        switch notification {
+        case "AXApplicationActivated":
+            return .applicationActivated
+        case "AXApplicationDeactivated":
+            return .applicationDeactivated
+        case "AXFocusedUIElementChanged", "AXFocusedWindowChanged", "AXMainWindowChanged":
+            return .focusChanged
+        case "AXValueChanged", "AXSelectedTextChanged", "AXSelectedRowsChanged", "AXSelectedCellsChanged":
+            return .valueChanged
+        case "AXWindowCreated", "AXDrawerCreated", "AXSheetCreated":
+            return .windowCreated
+        case "AXUIElementDestroyed":
+            return role(of: element) == "AXWindow" ? .windowClosed : .treeChanged
+        default:
+            return .treeChanged
+        }
+    }
+
+    private static func role(of element: AXUIElement) -> String? {
+        _ = AXUIElementSetMessagingTimeout(element, 0.05)
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, "AXRole" as CFString, &value) == .success else {
+            return nil
+        }
+        return value as? String
+    }
+}
+
+/// C entry point required by the AXObserver API.
+private func accessibilityObserverCallback(
+    observer: AXObserver,
+    element: AXUIElement,
+    notification: CFString,
+    refcon: UnsafeMutableRawPointer?
+) {
+    guard let refcon else { return }
+    let context = Unmanaged<AccessibilityObserverContext>.fromOpaque(refcon).takeUnretainedValue()
+    context.receive(element: element, notification: notification as String)
+}
