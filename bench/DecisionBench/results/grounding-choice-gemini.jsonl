@@ -1,0 +1,80 @@
+{"conf":0.99856286519953796,"gold":"id_4","id":0,"in_tok":278,"instruction":"close this window","latency_ms":333.23001861572266,"ok":true,"pred":"id_4"}
+{"conf":0.99445078069059112,"gold":"id_3","id":1,"in_tok":288,"instruction":"adjust the style","latency_ms":231.45604133605957,"ok":true,"pred":"id_3"}
+{"conf":0.99609728515454343,"gold":"id_7","id":2,"in_tok":288,"instruction":"save the file","latency_ms":366.77193641662598,"ok":true,"pred":"id_7"}
+{"conf":0.99678649915602613,"gold":"id_0","id":3,"in_tok":284,"instruction":"input method toolbar","latency_ms":251.04296207427979,"ok":true,"pred":"id_0"}
+{"conf":0.99836122423662743,"gold":"id_5","id":4,"in_tok":290,"instruction":"click the file processing menu","latency_ms":229.25102710723877,"ok":true,"pred":"id_5"}
+{"conf":0.99777574463994667,"gold":"id_5","id":5,"in_tok":294,"instruction":"check the date and time menu","latency_ms":403.06806564331055,"ok":true,"pred":"id_5"}
+{"conf":0.99812067231198398,"gold":"id_1","id":6,"in_tok":284,"instruction":"full-screen display","latency_ms":247.14601039886475,"ok":true,"pred":"id_1"}
+{"conf":0.99799860759736669,"gold":"id_1","id":7,"in_tok":296,"instruction":"create a new file","latency_ms":222.97394275665283,"ok":true,"pred":"id_1"}
+{"conf":0.9958562115156403,"gold":"id_6","id":8,"in_tok":288,"instruction":"open map","latency_ms":411.80205345153809,"ok":true,"pred":"id_6"}
+{"conf":0.9892154993857275,"gold":"id_3","id":9,"in_tok":274,"instruction":"minimize the window","latency_ms":239.83800411224365,"ok":true,"pred":"id_3"}
+{"conf":0.99770649237975073,"gold":"id_4","id":10,"in_tok":282,"instruction":"set the screenshot option","latency_ms":308.51292610168457,"ok":true,"pred":"id_4"}
+{"conf":0.99784742291880757,"gold":"id_3","id":11,"in_tok":278,"instruction":"add the title","latency_ms":299.79705810546875,"ok":true,"pred":"id_3"}
+{"conf":0.99814704687001099,"gold":"id_7","id":12,"in_tok":278,"instruction":"check hourly weather","latency_ms":241.37198925018311,"ok":true,"pred":"id_7"}
+{"conf":0.99688443819370676,"gold":"id_0","id":13,"in_tok":304,"instruction":"check weather on tuesday","latency_ms":402.69601345062256,"ok":true,"pred":"id_0"}
+{"conf":0.99699471388731464,"gold":"id_7","id":14,"in_tok":286,"instruction":"open Samsung Printer Center","latency_ms":292.24693775177002,"ok":true,"pred":"id_7"}
+{"conf":0.99238475617024779,"gold":"id_6","id":15,"in_tok":270,"instruction":"switch to english","latency_ms":325.26493072509766,"ok":true,"pred":"id_6"}
+{"conf":0.99625910475646884,"gold":"id_7","id":16,"in_tok":290,"instruction":"share the file","latency_ms":243.4849739074707,"ok":true,"pred":"id_7"}
+{"conf":0.99663113856848784,"gold":"id_6","id":17,"in_tok":305,"instruction":"minimize the window.","latency_ms":228.8360595703125,"ok":true,"pred":"id_6"}
+{"conf":0.99863851321987374,"gold":"id_8","id":18,"in_tok":278,"instruction":"check the shape option","latency_ms":219.17605400085449,"ok":true,"pred":"id_8"}
+{"conf":0.99666848376790373,"gold":"id_8","id":19,"in_tok":280,"instruction":"adjust the volume","latency_ms":355.81600666046143,"ok":true,"pred":"id_8"}
+{"conf":0.99670954011858848,"gold":"id_0","id":20,"in_tok":284,"instruction":"multiplicate","latency_ms":230.51607608795166,"ok":true,"pred":"id_0"}
+{"conf":0.99159354061291338,"gold":"id_1","id":21,"in_tok":288,"instruction":"adjust screen size","latency_ms":326.22706890106201,"ok":true,"pred":"id_1"}
+{"conf":0.99786484368464567,"gold":"id_1","id":22,"in_tok":284,"instruction":"go to the homepage","latency_ms":226.08101367950439,"ok":true,"pred":"id_1"}
+{"conf":0.99772036218322102,"gold":"id_0","id":23,"in_tok":278,"instruction":"open Microsoft edge","latency_ms":237.24806308746338,"ok":true,"pred":"id_0"}
+{"conf":0.99703249334042021,"gold":"id_6","id":24,"in_tok":290,"instruction":"add a language","latency_ms":355.23307323455811,"ok":true,"pred":"id_6"}
+{"conf":0.99708730643459209,"gold":"id_5","id":25,"in_tok":288,"instruction":"back to the previous page","latency_ms":305.8239221572876,"ok":true,"pred":"id_5"}
+{"conf":0.99710923112984085,"gold":"id_0","id":26,"in_tok":294,"instruction":"view windows settings","latency_ms":338.94598484039307,"ok":true,"pred":"id_0"}
+{"conf":0.99662607172898598,"gold":"id_7","id":27,"in_tok":278,"instruction":"design option","latency_ms":262.00294494628906,"ok":true,"pred":"id_7"}
+{"conf":0.9967622096936094,"gold":"id_7","id":28,"in_tok":286,"instruction":"switch to home","latency_ms":317.88802146911621,"ok":true,"pred":"id_7"}
+{"conf":0.99516110027005333,"gold":"id_6","id":29,"in_tok":286,"instruction":"switch to documents","latency_ms":326.29299163818359,"ok":true,"pred":"id_6"}
+{"conf":0.99740764773671897,"gold":"id_6","id":30,"in_tok":296,"instruction":"select a new size","latency_ms":305.9619665145874,"ok":true,"pred":"id_6"}
+{"conf":0.99644311090333548,"gold":"id_2","id":31,"in_tok":298,"instruction":"log in using google account","latency_ms":320.77503204345703,"ok":true,"pred":"id_2"}
+{"conf":0.98746020679696389,"gold":"id_8","id":32,"in_tok":288,"instruction":"the internet icon","latency_ms":349.46894645690918,"ok":true,"pred":"id_8"}
+{"conf":0.99807568085512455,"gold":"id_4","id":33,"in_tok":278,"instruction":"adjust the volume","latency_ms":230.94296455383301,"ok":true,"pred":"id_4"}
+{"conf":0.99791039535485315,"gold":"id_0","id":34,"in_tok":282,"instruction":"click get start","latency_ms":235.20100116729736,"ok":true,"pred":"id_0"}
+{"conf":0.99557550632080383,"gold":"id_6","id":35,"in_tok":286,"instruction":"rotate left","latency_ms":359.93301868438721,"ok":true,"pred":"id_6"}
+{"conf":0.99746420956532422,"gold":"id_1","id":36,"in_tok":294,"instruction":"restore all items","latency_ms":259.09805297851562,"ok":true,"pred":"id_1"}
+{"conf":0.99746957608110365,"gold":"id_3","id":37,"in_tok":292,"instruction":"change adapter options","latency_ms":224.15995597839355,"ok":true,"pred":"id_3"}
+{"conf":0.99793378525508347,"gold":"id_7","id":38,"in_tok":294,"instruction":"switch to sounds","latency_ms":440.1320219039917,"ok":true,"pred":"id_7"}
+{"conf":0.99693496251845792,"gold":"id_6","id":39,"in_tok":288,"instruction":"check desplay settings","latency_ms":228.29997539520264,"ok":true,"pred":"id_6"}
+{"conf":0.99606198037256655,"gold":"id_4","id":40,"in_tok":294,"instruction":"switch to dark mode","latency_ms":385.11204719543457,"ok":true,"pred":"id_4"}
+{"conf":0.99725297739371765,"gold":"id_1","id":41,"in_tok":288,"instruction":"switch to apps","latency_ms":263.4049654006958,"ok":true,"pred":"id_1"}
+{"conf":0.99810123792336791,"gold":"id_5","id":42,"in_tok":282,"instruction":"check the battery","latency_ms":305.85503578186035,"ok":true,"pred":"id_5"}
+{"conf":0.99611285135631666,"gold":"id_6","id":43,"in_tok":284,"instruction":"adjust keyboard brightness","latency_ms":290.67790508270264,"ok":true,"pred":"id_6"}
+{"conf":0.98759678165354203,"gold":"id_3","id":44,"in_tok":298,"instruction":"view downloads files","latency_ms":277.19593048095703,"ok":true,"pred":"id_3"}
+{"conf":0.9934175916342024,"gold":"id_6","id":45,"in_tok":294,"instruction":"switch to device","latency_ms":217.77999401092529,"ok":true,"pred":"id_6"}
+{"conf":0.99770356607747601,"gold":"id_4","id":46,"in_tok":290,"instruction":"use the screen mirroring","latency_ms":403.74100208282471,"ok":true,"pred":"id_4"}
+{"conf":0.99553409389715963,"gold":"id_8","id":47,"in_tok":298,"instruction":"check focus preferences","latency_ms":221.13502025604248,"ok":true,"pred":"id_8"}
+{"conf":0.99740006379890556,"gold":"id_7","id":48,"in_tok":300,"instruction":"share this guide to someone","latency_ms":224.19404983520508,"ok":true,"pred":"id_7"}
+{"conf":0.99760625991385765,"gold":"id_1","id":49,"in_tok":290,"instruction":"open wechat","latency_ms":461.20405197143555,"ok":true,"pred":"id_1"}
+{"conf":0.99601911139071253,"gold":"id_0","id":50,"in_tok":294,"instruction":"select the interface in the bar","latency_ms":214.66493606567383,"ok":true,"pred":"id_0"}
+{"conf":0.99675732944315321,"gold":"id_2","id":51,"in_tok":302,"instruction":"show emoji & symbols","latency_ms":417.17994213104248,"ok":true,"pred":"id_2"}
+{"conf":0.99776682759721624,"gold":"id_7","id":52,"in_tok":268,"instruction":"switch to privacy","latency_ms":261.05296611785889,"ok":true,"pred":"id_7"}
+{"conf":0.99705104229032526,"gold":"id_6","id":53,"in_tok":288,"instruction":"change user's password","latency_ms":358.74402523040771,"ok":true,"pred":"id_6"}
+{"conf":0.9952599358542874,"gold":"id_5","id":54,"in_tok":324,"instruction":"turn on \"user apple watch to unlock\"","latency_ms":256.18696212768555,"ok":true,"pred":"id_5"}
+{"conf":0.99827606863118123,"gold":"id_3","id":55,"in_tok":288,"instruction":"open anaconda","latency_ms":361.9849681854248,"ok":true,"pred":"id_3"}
+{"conf":0.99648885980528057,"gold":"id_6","id":56,"in_tok":294,"instruction":"view attachment","latency_ms":321.62797451019287,"ok":true,"pred":"id_6"}
+{"conf":0.99604489366587312,"gold":"id_6","id":57,"in_tok":292,"instruction":"check junk emails","latency_ms":332.76808261871338,"ok":true,"pred":"id_6"}
+{"conf":0.99725139842310528,"gold":"id_4","id":58,"in_tok":278,"instruction":"search in app store","latency_ms":225.98600387573242,"ok":true,"pred":"id_4"}
+{"conf":0.99670616332986639,"gold":"id_7","id":59,"in_tok":296,"instruction":"get the bear markdown notes app","latency_ms":455.52992820739746,"ok":true,"pred":"id_7"}
+{"conf":0.99677384553193971,"gold":"id_6","id":60,"in_tok":314,"instruction":"view the 2023 app store awards","latency_ms":240.01407623291016,"ok":true,"pred":"id_6"}
+{"conf":0.99707452977074085,"gold":"id_5","id":61,"in_tok":286,"instruction":"create a new document","latency_ms":354.42805290222168,"ok":true,"pred":"id_5"}
+{"conf":0.99849710335464203,"gold":"id_8","id":62,"in_tok":295,"instruction":"enlarge font size","latency_ms":332.8319787979126,"ok":true,"pred":"id_8"}
+{"conf":0.9979991824213128,"gold":"id_4","id":63,"in_tok":286,"instruction":"adjust the left indent","latency_ms":239.1279935836792,"ok":true,"pred":"id_4"}
+{"conf":0.99783602032348595,"gold":"id_4","id":64,"in_tok":298,"instruction":"turn on auto save","latency_ms":452.26097106933594,"ok":true,"pred":"id_4"}
+{"conf":0.99781601416567567,"gold":"id_1","id":65,"in_tok":286,"instruction":"choose apple chancery","latency_ms":238.48700523376465,"ok":true,"pred":"id_1"}
+{"conf":0.99769894264616488,"gold":"id_6","id":66,"in_tok":298,"instruction":"sign up for free","latency_ms":450.050950050354,"ok":true,"pred":"id_6"}
+{"conf":0.99756306333410349,"gold":"id_5","id":67,"in_tok":286,"instruction":"check file colors","latency_ms":227.94294357299805,"ok":true,"pred":"id_5"}
+{"conf":0.99749440204048168,"gold":"id_3","id":68,"in_tok":278,"instruction":"add a new package","latency_ms":440.00792503356934,"ok":true,"pred":"id_3"}
+{"conf":0.99840828108438984,"gold":"id_0","id":69,"in_tok":276,"instruction":"hide menu icon","latency_ms":220.62897682189941,"ok":true,"pred":"id_0"}
+{"conf":0.99734428377189877,"gold":"id_8","id":70,"in_tok":288,"instruction":"search in activity monitor","latency_ms":469.23398971557617,"ok":true,"pred":"id_8"}
+{"conf":0.99390075372138187,"gold":"id_8","id":71,"in_tok":288,"instruction":"add a shortcut","latency_ms":219.19703483581543,"ok":true,"pred":"id_8"}
+{"conf":0.99631410139163024,"gold":"id_8","id":72,"in_tok":278,"instruction":"run the shortcut","latency_ms":222.59294986724854,"ok":true,"pred":"id_8"}
+{"conf":0.92721497587497037,"gold":"id_5","id":73,"in_tok":281,"instruction":"enlarge the font","latency_ms":228.31392288208008,"ok":true,"pred":"id_5"}
+{"conf":0.99824720484792895,"gold":"id_2","id":74,"in_tok":312,"instruction":"view battery usage of last 10 days","latency_ms":381.28304481506348,"ok":true,"pred":"id_2"}
+{"conf":0.9981850996098578,"gold":"id_8","id":75,"in_tok":288,"instruction":"open google drive","latency_ms":238.5709285736084,"ok":true,"pred":"id_8"}
+{"conf":0.99775695869345082,"gold":"id_5","id":76,"in_tok":290,"instruction":"Add a wired connection device","latency_ms":276.15499496459961,"ok":true,"pred":"id_5"}
+{"conf":0.99677309569903927,"gold":"id_6","id":77,"in_tok":302,"instruction":"add a new input method","latency_ms":313.44795227050781,"ok":true,"pred":"id_6"}
+{"conf":0.99745673403549429,"gold":"id_6","id":78,"in_tok":296,"instruction":"view get more help","latency_ms":323.53806495666504,"ok":true,"pred":"id_6"}
+{"conf":0.99776383557638471,"gold":"id_5","id":79,"in_tok":276,"instruction":"open the calculator","latency_ms":221.19390964508057,"ok":true,"pred":"id_5"}
