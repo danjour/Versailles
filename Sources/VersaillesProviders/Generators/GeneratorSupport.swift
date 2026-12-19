@@ -151,6 +151,11 @@ enum GeneratorSupport {
                 return VersaillesError.unsupported(
                     preview(message, limit: errorPreviewLimit, apiKey: apiKey)
                 )
+            case let .system(operation, code):
+                return VersaillesError.system(
+                    operation: preview(operation, limit: errorPreviewLimit, apiKey: apiKey),
+                    code: code
+                )
             case let .missingCapability(message):
                 return VersaillesError.missingCapability(
                     preview(message, limit: errorPreviewLimit, apiKey: apiKey)

@@ -12,5 +12,6 @@ public enum VersaillesError: Error, Hashable, Codable, Sendable {
     case cancelled
     case unsupported(String)
     case invalidInput(String)
+    case system(operation: String, code: Int32)
     case elementNotFound(ElementID)
 }

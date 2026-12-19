@@ -26,6 +26,23 @@ public struct HTTPRequest: Hashable, Sendable, Codable, CustomStringConvertible,
         self.timeout = timeout
     }
 
+    private enum CodingKeys: String, CodingKey {
+        case url
+        case method
+        case headers
+        case body
+        case timeout
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(url, forKey: .url)
+        try container.encode(method, forKey: .method)
+        try container.encode(HTTPSafeDescription.redactedHeaders(headers), forKey: .headers)
+        try container.encodeIfPresent(body, forKey: .body)
+        try container.encodeIfPresent(timeout, forKey: .timeout)
+    }
+
     public var description: String { debugDescription }
 
     public var debugDescription: String {

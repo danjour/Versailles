@@ -36,7 +36,7 @@ public struct KeychainSecretStore: SecretStore, Sendable {
         case errSecItemNotFound:
             return nil
         default:
-            throw keychainError("read", status: status)
+            throw Self.keychainError("read", status: status)
         }
     }
 
@@ -55,17 +55,17 @@ public struct KeychainSecretStore: SecretStore, Sendable {
             item[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlocked
             let addStatus = SecItemAdd(item as CFDictionary, nil)
             guard addStatus == errSecSuccess else {
-                throw keychainError("write", status: addStatus)
+                throw Self.keychainError("write", status: addStatus)
             }
         default:
-            throw keychainError("write", status: updateStatus)
+            throw Self.keychainError("write", status: updateStatus)
         }
     }
 
     public func removeSecret(for ref: SecretRef) async throws {
         let status = SecItemDelete(baseQuery(for: ref) as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else {
-            throw keychainError("delete", status: status)
+            throw Self.keychainError("delete", status: status)
         }
     }
 
@@ -82,8 +82,8 @@ public struct KeychainSecretStore: SecretStore, Sendable {
         return query
     }
 
-    private func keychainError(_ operation: String, status: OSStatus) -> VersaillesError {
+    static func keychainError(_ operation: String, status: OSStatus) -> VersaillesError {
         // OSStatus is safe diagnostic metadata; it does not contain the secret or keychain item data.
-        .unsupported("Keychain \(operation) failed with OSStatus \(status)")
+        .system(operation: "keychain.\(operation)", code: status)
     }
 }

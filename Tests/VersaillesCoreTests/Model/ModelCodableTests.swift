@@ -56,6 +56,17 @@ import Testing
     try assertRoundTrip(step)
     try assertRoundTrip(ActionOutcome.failed(reason: "sem foco"))
     try assertRoundTrip(VersaillesError.elementNotFound(element.id))
+    try assertRoundTrip(VersaillesError.system(operation: "keychain.write", code: -34_018))
+}
+
+@Test func systemErrorDescriptionContainsOnlySafeOperationAndCode() {
+    let error = VersaillesError.system(operation: "keychain.write", code: -34_018)
+    let description = String(describing: error)
+
+    #expect(description.contains("keychain.write"))
+    #expect(description.contains("-34018"))
+    #expect(!description.contains("secret"))
+    #expect(!description.contains("password"))
 }
 
 
@@ -99,7 +110,10 @@ import Testing
     try assertRoundTrip(AgentState.awaitingConfirmation)
     try assertRoundTrip(InterruptSource.escapeKey)
     try assertRoundTrip(Permission.inputMonitoring)
-    try assertRoundTrip(PermissionStatus.notDetermined)
+    for status in PermissionStatus.allCases {
+        try assertRoundTrip(status)
+    }
+    #expect(PermissionStatus.allCases.contains(.unknown))
 }
 
 @Test func everyActionCaseRoundTripsThroughJSON() throws {

@@ -121,7 +121,13 @@ Conversa e estado:
 - `InterruptSource`: `voice`, `text`, `escapeKey`, `userMouse`, `userKeyboard`, `ui`, `safety`.
 - `ConfirmationRequest`: `id`, `summary: String`, `risk`, `step: ActionStep`, `expiresAt: Date`.
 - `Permission`: `screenRecording`, `accessibility`, `microphone`, `speechRecognition`, `inputMonitoring`.
-- `PermissionStatus`: `granted`, `denied`, `notDetermined`, `restricted`.
+- `PermissionStatus`: `granted`, `denied`, `notDetermined`, `restricted`, `unknown`.
+  - `granted`: a permissão está utilizável.
+  - `denied`: a pessoa ou o sistema negou explicitamente, quando a API distingue essa recusa.
+  - `notDetermined`: ainda não houve decisão/pergunta, quando a API distingue esse estado.
+  - `restricted`: o acesso está bloqueado por política do sistema/perfil/gerenciamento.
+  - `unknown`: a API não permite distinguir recusa de ausência de decisão, ou o estado futuro ainda não é mapeado. Nunca é tratado como concedido.
+  - No macOS, `accessibility`, `screenRecording` e `inputMonitoring` usam APIs booleanas de preflight e, portanto, retornam apenas `granted` ou `unknown`; `microphone` e `speechRecognition` mapeiam `granted`, `denied`, `notDetermined` e `restricted` dos frameworks AVFoundation/Speech, reservando `unknown` para casos futuros desconhecidos. Os fakes usam esses mesmos padrões quando não há roteiro explícito.
 
 Segredos:
 - `Secret`: `init(_ value: String)` e `reveal() -> String`. A `description` e o `debugDescription` são `<redacted>`. Não é `Codable`.
@@ -139,6 +145,7 @@ Erro:
   - `cancelled`
   - `unsupported(String)`
   - `invalidInput(String)`
+  - `system(operation: String, code: Int32)`, para falhas de serviços do sistema operacional com `OSStatus`/código inteiro, como Keychain. `operation` é um rótulo estável e não sensível (por exemplo `keychain.write`); nunca inclui segredo, conteúdo de item, caminho de arquivo ou entrada da pessoa.
   - `elementNotFound(ElementID)`
 
 ### 3.1 Linha canônica de ação
@@ -246,6 +253,7 @@ Configuração e registro:
   - Se nenhum tiver, devolve nil. Quem chama degrada com elegância: a decisão acelera, nunca bloqueia.
 - `HTTPTransport`, para testar sem rede:
   - O protocolo `protocol HTTPTransport: Sendable { func send(_ request: HTTPRequest) async throws -> HTTPResponse }` e os tipos `HTTPRequest` e `HTTPResponse` portáteis.
+  - `HTTPRequest` é `Codable` para fixtures e diagnóstico estruturado, mas a codificação é intencionalmente com perda de sigilo: cabeçalhos sensíveis (`Authorization`, `x-api-key`, `x-goog-api-key`, `Cookie`, `Proxy-Authorization` e nomes que contenham os mesmos fragmentos de credencial já usados pela redação) são escritos como `<redacted>`; valores de outros cabeçalhos ainda passam pelo `Redactor`. O corpo é preservado para permitir fixtures, então a forma codificada não é automaticamente segura para log quando o corpo contém dados da pessoa. O transporte real usa o valor em memória, não uma cópia decodificada; portanto uma requisição decodificada com `<redacted>` não deve ser reenviada.
   - `URLSessionTransport`, com uma única `URLSession` reaproveitada e HTTP/2.
   - Um método de streaming, `func stream(_:) -> AsyncThrowingStream<Data, Error>`, para SSE.
 

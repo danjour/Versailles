@@ -28,6 +28,11 @@ import VersaillesPlatform
     #expect(MacPermissionsProvider.accessibilityPanelName(osVersion: OSVersion(major: 14, minor: 0, patch: 0)) == "Accessibility")
 }
 
+@Test func macBooleanPreflightPermissionMappingIsFailClosedUnknown() {
+    #expect(MacPermissionsProvider.preflightPermissionStatus(granted: true) == .granted)
+    #expect(MacPermissionsProvider.preflightPermissionStatus(granted: false) == .unknown)
+}
+
 @Test func macPermissionStatusMappingsCoverAllFrameworkStates() {
     #expect(MacPermissionsProvider.permissionStatus(AVAuthorizationStatus.authorized) == .granted)
     #expect(MacPermissionsProvider.permissionStatus(AVAuthorizationStatus.denied) == .denied)
@@ -92,6 +97,14 @@ private final class URLRecorder: @unchecked Sendable {
     #expect(MacHardwareProfileProvider.sysctlString("hw.machine")?.isEmpty == false)
     #expect((MacHardwareProfileProvider.sysctlUInt64("hw.memsize") ?? 0) > 0)
     #expect(MacHardwareProfileProvider.sysctlString("definitely.no.such.sysctl") == nil)
+}
+
+@Test func keychainSecretStoreMapsOSStatusFailuresToSystemErrors() {
+    let error = KeychainSecretStore.keychainError("write", status: -34_018)
+
+    #expect(error == .system(operation: "keychain.write", code: -34_018))
+    #expect(String(describing: error).contains("keychain.write"))
+    #expect(String(describing: error).contains("-34018"))
 }
 
 @Test(.tags(.requiresTCC)) func keychainSecretStoreRoundTripsAndDeletesTestSecret() async throws {

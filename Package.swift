@@ -40,11 +40,11 @@ var targets: [Target] = [
 
 #if os(macOS)
 targets += [
-    .target(name: "VersaillesMac", dependencies: ["VersaillesPlatform", "VersaillesCore", "VersaillesProviders"], path: "Sources/VersaillesMac"),
-    .executableTarget(name: "VersaillesApp", dependencies: ["VersaillesMac", "VersaillesProviders", "VersaillesCore"], path: "Sources/VersaillesApp"),
+    .target(name: "VersaillesMac", dependencies: ["VersaillesPlatform", "VersaillesCore", "VersaillesProviders", "VersaillesRuntime"], path: "Sources/VersaillesMac"),
+    .executableTarget(name: "VersaillesApp", dependencies: ["VersaillesMac", "VersaillesProviders", "VersaillesCore", "VersaillesRuntime", "VersaillesPlatform"], path: "Sources/VersaillesApp"),
     .testTarget(
         name: "VersaillesMacTests",
-        dependencies: ["VersaillesMac", "VersaillesTestSupport"],
+        dependencies: ["VersaillesMac", "VersaillesTestSupport", "VersaillesRuntime"],
         path: "Tests/VersaillesMacTests"
     ),
 ]

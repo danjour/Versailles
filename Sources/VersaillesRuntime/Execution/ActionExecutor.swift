@@ -644,6 +644,8 @@ public struct ActionExecutor: Sendable {
                 return "HTTP \(status): \(preview)"
             case let .decoding(message):
                 return message
+            case let .system(operation, code):
+                return "\(operation) failed with OSStatus \(code)"
             case .timeout:
                 return "Timed out"
             case .cancelled:

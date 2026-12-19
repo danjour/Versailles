@@ -166,7 +166,7 @@ public final class FakePermissionsProvider: PermissionsProvider, @unchecked Send
     }
 
     public func status(_ permission: Permission) async -> PermissionStatus {
-        state.withValue { $0.statuses[permission] ?? .notDetermined }
+        state.withValue { $0.statuses[permission] ?? Self.defaultStatus(for: permission) }
     }
 
     public func request(_ permission: Permission) async -> PermissionStatus {
@@ -180,5 +180,14 @@ public final class FakePermissionsProvider: PermissionsProvider, @unchecked Send
 
     public func openSystemSettings(for permission: Permission) async {
         state.withValue { $0.openedSettings.append(permission) }
+    }
+
+    private static func defaultStatus(for permission: Permission) -> PermissionStatus {
+        switch permission {
+        case .accessibility, .screenRecording, .inputMonitoring:
+            return .unknown
+        case .microphone, .speechRecognition:
+            return .notDetermined
+        }
     }
 }

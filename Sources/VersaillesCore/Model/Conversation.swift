@@ -86,4 +86,5 @@ public enum PermissionStatus: String, CaseIterable, Hashable, Codable, Sendable 
     case denied
     case notDetermined
     case restricted
+    case unknown
 }

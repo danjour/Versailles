@@ -63,7 +63,9 @@ import VersaillesTestSupport
         headers: [
             "Authorization": "Bearer \(secretHeader)",
             "X-API-Key": secretHeader,
+            "X-Goog-Api-Key": secretHeader,
             "Cookie": secretCookie,
+            "Proxy-Authorization": "Basic \(secretHeader)",
         ],
         body: Data(secretBody.utf8)
     )
@@ -91,8 +93,68 @@ import VersaillesTestSupport
             #expect(!surface.contains(leaked), "Leaked \(leaked) in \(surface)")
         }
     }
+
+    let requestDescription = String(describing: request)
+    for header in ["Authorization", "X-API-Key", "X-Goog-Api-Key", "Cookie", "Proxy-Authorization"] {
+        #expect(requestDescription.contains("\(header): <redacted>"))
+    }
+    #expect(requestDump.contains("<redacted>"))
 }
 
+
+@Test func httpRequestEncodingRedactsSensitiveHeadersWithoutChangingTheRequest() throws {
+    let authorization = "authorizationsecretvalue123"
+    let apiKey = "apikeysecretvalue123"
+    let googAPIKey = "googsecretvalue123"
+    let cookie = "cookiesecretvalue456"
+    let proxyAuthorization = "proxysecretvalue123"
+    let body = Data(#"{"prompt":"hello"}"#.utf8)
+    let request = HTTPRequest(
+        url: URL(string: "https://example.com/v1/generate")!,
+        method: "POST",
+        headers: [
+            "Authorization": "Bearer \(authorization)",
+            "x-api-key": apiKey,
+            "x-goog-api-key": googAPIKey,
+            "Cookie": cookie,
+            "Proxy-Authorization": "Basic \(proxyAuthorization)",
+            "Content-Type": "application/json",
+        ],
+        body: body,
+        timeout: .milliseconds(250)
+    )
+
+    let encoded = try JSONEncoder().encode(request)
+    let jsonText = String(data: encoded, encoding: .utf8) ?? ""
+    for secret in [authorization, apiKey, googAPIKey, cookie, proxyAuthorization] {
+        #expect(!jsonText.contains(secret), "Encoded HTTPRequest leaked \(secret)")
+    }
+
+    let object = try JSONSerialization.jsonObject(with: encoded) as? [String: Any]
+    let encodedHeaders = object?["headers"] as? [String: String]
+    #expect(encodedHeaders?["Authorization"] == "<redacted>")
+    #expect(encodedHeaders?["x-api-key"] == "<redacted>")
+    #expect(encodedHeaders?["x-goog-api-key"] == "<redacted>")
+    #expect(encodedHeaders?["Cookie"] == "<redacted>")
+    #expect(encodedHeaders?["Proxy-Authorization"] == "<redacted>")
+    #expect(encodedHeaders?["Content-Type"] == "application/json")
+
+    #expect(request.headers["Authorization"] == "Bearer \(authorization)")
+    #expect(request.headers["x-api-key"] == apiKey)
+    #expect(request.headers["x-goog-api-key"] == googAPIKey)
+    #expect(request.headers["Cookie"] == cookie)
+    #expect(request.headers["Proxy-Authorization"] == "Basic \(proxyAuthorization)")
+
+    let decoded = try JSONDecoder().decode(HTTPRequest.self, from: encoded)
+    #expect(decoded.headers["Authorization"] == "<redacted>")
+    #expect(decoded.headers["x-api-key"] == "<redacted>")
+    #expect(decoded.headers["x-goog-api-key"] == "<redacted>")
+    #expect(decoded.headers["Cookie"] == "<redacted>")
+    #expect(decoded.headers["Proxy-Authorization"] == "<redacted>")
+    #expect(decoded.headers["Content-Type"] == "application/json")
+    #expect(decoded.body == body)
+    #expect(decoded.timeout == request.timeout)
+}
 
 @Test func httpRequestAndResponseRoundTripThroughCodable() throws {
     let request = HTTPRequest(

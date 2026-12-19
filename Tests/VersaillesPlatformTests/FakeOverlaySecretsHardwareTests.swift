@@ -72,7 +72,10 @@ import VersaillesTestSupport
         requestResults: [.microphone: .granted]
     )
     #expect(await permissions.status(.screenRecording) == .denied)
-    #expect(await permissions.status(.accessibility) == .notDetermined)
+    #expect(await permissions.status(.accessibility) == .unknown)
+    #expect(await permissions.status(.inputMonitoring) == .unknown)
+    #expect(await permissions.status(.microphone) == .notDetermined)
+    #expect(await permissions.status(.speechRecognition) == .notDetermined)
     #expect(await permissions.request(.microphone) == .granted)
     #expect(await permissions.status(.microphone) == .granted)
     await permissions.openSystemSettings(for: .screenRecording)

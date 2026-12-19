@@ -34,12 +34,12 @@ public struct MacPermissionsProvider: PermissionsProvider, Sendable {
         switch permission {
         case .accessibility:
             // AXIsProcessTrusted is Boolean: macOS does not expose not-determined vs denied here.
-            // Fail closed to `.denied`; see the phase notes for the contract limitation.
-            return AXIsProcessTrusted() ? .granted : .denied
+            // `.unknown` remains fail-closed because callers require an explicit `.granted`.
+            return Self.preflightPermissionStatus(granted: AXIsProcessTrusted())
         case .screenRecording:
-            return CGPreflightScreenCaptureAccess() ? .granted : .denied
+            return Self.preflightPermissionStatus(granted: CGPreflightScreenCaptureAccess())
         case .inputMonitoring:
-            return CGPreflightListenEventAccess() ? .granted : .denied
+            return Self.preflightPermissionStatus(granted: CGPreflightListenEventAccess())
         case .microphone:
             return Self.permissionStatus(AVCaptureDevice.authorizationStatus(for: .audio))
         case .speechRecognition:
@@ -123,13 +123,17 @@ public struct MacPermissionsProvider: PermissionsProvider, Sendable {
         return URL(string: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?\(anchor)")
     }
 
+    static func preflightPermissionStatus(granted: Bool) -> PermissionStatus {
+        granted ? .granted : .unknown
+    }
+
     static func permissionStatus(_ status: AVAuthorizationStatus) -> PermissionStatus {
         switch status {
         case .authorized: return .granted
         case .denied: return .denied
         case .notDetermined: return .notDetermined
         case .restricted: return .restricted
-        @unknown default: return .restricted
+        @unknown default: return .unknown
         }
     }
 
@@ -139,7 +143,7 @@ public struct MacPermissionsProvider: PermissionsProvider, Sendable {
         case .denied: return .denied
         case .notDetermined: return .notDetermined
         case .restricted: return .restricted
-        @unknown default: return .restricted
+        @unknown default: return .unknown
         }
     }
 }
