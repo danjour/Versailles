@@ -17,8 +17,13 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#ifdef _WIN32
 // The SQLite that comes with Windows.
 #include <winsqlite/winsqlite3.h>
+#else
+// On Linux only what the shared code uses is there, in the folder `linux`.
+#include <sqlite3.h>
+#endif
 
 #ifdef __cplusplus
 extern "C" {
@@ -102,9 +107,41 @@ int versailles_win_sapi_synthesize(
 // --- Parakeet: speech to text on this computer ------------------------------
 // folder_utf8 holds the model and the sherpa-onnx engine. NULL when it cannot be loaded. Takes 2-3 s.
 void* versailles_win_parakeet_load(const char* folder_utf8, int threads);
-// The words in mono samples from -1 to 1, or NULL when it failed. One call at a time. Release with versailles_win_free.
+// The words in mono samples from -1 to 1 and, in a second line, the second where each word starts; NULL when it failed.
+// One call at a time. Release with versailles_win_free.
 char* versailles_win_parakeet_transcribe(void* handle, const float* samples, int count, int sample_rate);
 void versailles_win_parakeet_unload(void* handle);
+
+// --- The sound of the name ----------------------------------------------------
+// The network of `Resources/NameSound`, from the bytes of its file. NULL when they are not of this network.
+void* versailles_win_name_sound_load(const uint8_t* bytes, size_t size);
+// 0 to 1 for 24,000 samples at 16 kHz; less than 0 without memory for it.
+float versailles_win_name_sound_score(const void* handle, const float* samples);
+void versailles_win_name_sound_unload(void* handle);
+
+#ifndef _WIN32
+// --- The voice of the answers -----------------------------------------------
+// How a text sounds in one of eSpeak's voices, in the letters of phonetics and one line for each pause. `data`: the folder with
+// another espeak-ng-data, or NULL for its own. Release with versailles_win_free; NULL when it failed.
+char* versailles_linux_sounds(const char* text, const char* voice, const char* data);
+// A Piper model, with the onnxruntime in `folder`. NULL when it cannot be loaded.
+void* versailles_linux_voice_load(const char* folder, const char* model);
+// The sound of those numbers, each a sound of the model. 1 when it worked; release the samples with versailles_win_free. One
+// call at a time for each voice.
+int versailles_linux_voice_say(void* handle, const int64_t* sounds, size_t count, float noise, float length, float noise_width,
+                               int16_t** out_samples, size_t* out_count);
+void versailles_linux_voice_unload(void* handle);
+// 256 samples of the microphone, in one channel of 16 kHz, and what the computer played some moments before their echo, before
+// the volume of the loudspeaker: NULL when it did not come. `loudspeaker`: another number each time it is listened to again, 0
+// while nothing plays through any.
+typedef void (*versailles_linux_audio_compared_callback)(const int16_t* heard, const float* left, const float* right, float volume,
+                                                         int loudspeaker, void* context);
+// In the place of versailles_win_audio_input_start here; it is stopped in the same way.
+void* versailles_linux_audio_input_start(versailles_linux_audio_compared_callback on_block, versailles_win_audio_error_callback on_error,
+                                         void* context);
+// 0 once the person chose another microphone, or unplugged this one.
+int versailles_linux_audio_input_is_current(void* handle);
+#endif
 
 // --- Downloads --------------------------------------------------------------
 // Runs a program of Windows' own System32 (curl.exe, tar.exe) in folder_utf8, with no window. It ends with this
@@ -178,7 +215,7 @@ void versailles_win_ui_overlay_confirm(void* handle, const char* request_id_utf8
 void versailles_win_ui_overlay_confirm_hint(void* handle, const char* hint_utf8);
 // Invitation under the question saying how to answer by voice; hint takes precedence, NULL/empty clears it.
 void versailles_win_ui_overlay_confirm_invitation(void* handle, const char* invitation_utf8);
-// All of the answer so far; complete, it closes by itself after the time it takes to read.
+// All of the answer so far; complete (1), it closes by itself after the time it takes to read, and in a moment when 2.
 void versailles_win_ui_overlay_answer(void* handle, const char* text_utf8, int is_complete);
 void versailles_win_ui_overlay_hide(void* handle);
 // The agent's own mouse and lookups by point must reach the app under the pill, never the pill's buttons: call it

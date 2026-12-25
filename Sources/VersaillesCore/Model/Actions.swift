@@ -107,8 +107,9 @@ public enum KeyName: String, CaseIterable, Hashable, Codable, Sendable {
     case volumeUp = "volume-up"
     case volumeDown = "volume-down"
     case volumeMute = "volume-mute"
-    #if os(Windows)
-    /// What only the Windows key does, by what it does: the whole screen saved to a file, the desktop, the Start menu.
+    #if os(Windows) || os(Linux)
+    /// What only the Windows key does, by what it does: the whole screen saved to a file, the desktop, the Start menu
+    /// (on Linux, where the programs are searched for).
     /// Nothing else of that key can be written (Win+R runs a command, Win+L locks the person out).
     case printScreen = "print-screen"
     case showDesktop = "show-desktop"
@@ -120,7 +121,7 @@ public enum KeyName: String, CaseIterable, Hashable, Codable, Sendable {
     public var isSystemKey: Bool {
         switch self {
         case .mediaPlayPause, .mediaNext, .mediaPrevious, .volumeUp, .volumeDown, .volumeMute: true
-        #if os(Windows)
+        #if os(Windows) || os(Linux)
         case .printScreen, .showDesktop, .startMenu: true
         #endif
         default: false
@@ -573,6 +574,12 @@ public struct ActionStep: Hashable, Codable, Sendable {
     /// All that this step takes out of the field is text the assistant wrote there itself, and the field was seen to hold it still. Set by
     /// the loop, never decoded, as above: without it the gate takes what goes for the person's.
     public var takesOnlyItsOwnText: Bool = false
+    /// The words name another text than the one the assistant wrote there: "traduz a lista", of a poem. Set by the loop, never decoded, as
+    /// above. It only adds a question.
+    public var isOfAnotherText: Bool = false
+    /// The item this step deletes, to be looked at again right before it goes: another one there, or another one chosen, and nothing is sent.
+    /// Set by the loop, never decoded, as above. It only refuses.
+    public var deletedItem: AskedDeletion.Item?
 
     /// What this step takes out of a field, and what it puts in its place: a whole text of the assistant's, or the one stretch that changes
     /// in a text of the person's (`TextChange.difference`). Nil when it takes nothing away, as when a correction found nothing wrong.
@@ -584,7 +591,7 @@ public struct ActionStep: Hashable, Codable, Sendable {
         case let .instead(old, _):
             guard let change = TextChange.difference(from: old, to: text), !change.range.isEmpty else { return nil }
             return (String(decoding: Array(TextPlacement.withoutBlanks(old).utf16)[change.range], as: UTF16.self), Self.withoutReturns(change.text))
-        case .ownLine, .after, .unlessThere, .beside, .atTop, .afterSelected, .apart, .cursor, nil:
+        case .ownLine, .after, .unlessThere, .beside, .atTop, .atEnd, .afterSelected, .apart, .cursor, nil:
             return nil
         }
     }

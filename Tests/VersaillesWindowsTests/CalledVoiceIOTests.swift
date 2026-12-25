@@ -3,7 +3,11 @@ import Testing
 import VersaillesCore
 import VersaillesPlatform
 import VersaillesRuntime
+#if os(Windows)
 @testable import VersaillesWindows
+#else
+@testable import VersaillesLinux
+#endif
 
 /// A microphone that hears what the test says.
 private final class Source: VoiceIO, @unchecked Sendable {
@@ -25,6 +29,16 @@ private let format = AudioFormat(sampleRate: 16_000, channelCount: 1, encoding: 
 
 @Suite("Voice after pressing Falar")
 struct CalledVoiceIOTests {
+    /// The name is not needed here, and may be written as a word that nobody knows.
+    @Test(arguments: [
+        ("Versais, quanto é doze vezes sete?", "quanto é doze vezes sete?"), ("Ver sais. Abre o navegador", "Abre o navegador"),
+        ("Their sails, open the browser", "open the browser"), ("Amanhã, abre o navegador", nil), ("Rafael, abre o navegador", nil),
+        ("Versais", nil), ("Versais.", nil), ("abre o navegador", nil), ("First, open the browser", nil),
+    ] as [(String, String?)])
+    func whatSoundsLikeTheNameIsNoPartOfTheRequest(said: String, request: String?) {
+        #expect(CalledVoiceIO.withoutTheName(said, names: ["Versailles", "Oi Versailles"]) == request)
+    }
+
     @Test("the sentence after the press is a request; later ones pass only when they are for the assistant")
     func marksAndFilters() async throws {
         let source = Source()
@@ -60,6 +74,40 @@ struct CalledVoiceIOTests {
         try await voice.startListening(locale: "pt-BR", format: format)
         source.say("para a minha irmã Joana")
         #expect(await next()?.text == "para a minha irmã Joana")
+    }
+
+    @Test("over what the computer plays, words count as in silence only when somebody in the room said them",
+          arguments: [MeasuredVoice.room, .silence, .partly, .loudspeaker, nil])
+    func whoSaidIt(who: MeasuredVoice?) async throws {
+        let source = Source()
+        let voice = CalledVoiceIO(source, soundPlaying: { true }, isRequest: { words, playing in words == "para" || !playing }, measure: { _ in who })
+        var events = voice.events.makeAsyncIterator()
+        voice.goOn()
+        try await voice.startListening(locale: "pt-BR", format: format)
+        source.say("abre o navegador")
+        source.say("para")
+        source.input.finish()
+        guard case let .transcript(heard)? = await events.next() else { Issue.record("no transcript"); return }
+        let isNear = who == .room || who == .silence
+        #expect(heard.text == (isNear ? "abre o navegador" : "para"))
+        guard isNear else { return }
+        #expect(heard.measured == who && heard.conversation == (who == .room ? .playing : .silence) && heard.isJudgedRequest == (who == .room))
+    }
+
+    @Test("an order nobody can tell who gave passes when what it is about is here", arguments: [MeasuredVoice.partly, .mixed, .loudspeaker, nil])
+    func whatIsHereMayTell(who: MeasuredVoice?) async throws {
+        let source = Source()
+        let voice = CalledVoiceIO(source, soundPlaying: { true }, isRequest: { words, playing in words != "e ele foi embora" && !playing },
+                                  measure: { _ in who }, isItsTargetHere: { words, measured in words != "abre o cofre" && measured == who })
+        var events = voice.events.makeAsyncIterator()
+        voice.goOn()
+        try await voice.startListening(locale: "pt-BR", format: format)
+        for words in ["e ele foi embora", "abre o cofre", "abre o navegador"] { source.say(words) }
+        source.input.finish()
+        let heard = await events.next()
+        guard who?.isInDoubt == true else { return #expect(heard == nil) }
+        guard case let .transcript(order)? = heard else { Issue.record("no transcript"); return }
+        #expect(order.text == "abre o navegador" && order.isJudgedRequest && order.conversation == .playing && order.measured == who)
     }
 
     @Test("words heard while the person types do not reach the session")

@@ -231,6 +231,40 @@ cannot be read, and ChatGPT sign-in.
   accepted inside the user profile directory. A wrong-port connection may
   be reported as a timeout instead of unreachable (corelibs URLSession).
 
+## Linux
+
+Ubuntu 26.04 with its GNOME desktop (GNOME Shell 50, on Wayland). Other
+desktops and versions are not supported yet; the portable targets build on any
+Linux, and the desktop part only where its libraries are.
+
+```sh
+sudo apt install libglib2.0-dev libsecret-1-dev libpng-dev libturbojpeg0-dev libpulse-dev libsqlite3-dev dpkg-dev
+scripts/package-linux.sh                        # a .deb in ~/.versailles-build/
+sudo apt install ~/.versailles-build/versailles_*.deb
+```
+
+Open Versailles, then **log out and in again, once**: on Wayland only the shell
+may see the windows, press keys and take pictures, so Versailles brings a small
+GNOME extension, which GNOME loads at login. It obeys only the programs in
+`/usr/lib/versailles`, takes no picture and presses nothing while the system
+asks for a password, and is off while the screen is locked.
+
+`Ctrl+Alt+Space` opens the bar, until you record another shortcut. The pill,
+the questions and the icon by the clock are drawn by the extension and are left
+out of the pictures sent to providers. Keys go to the system keyring. Speech is
+recognized on the computer, with the models of Settings › Voice. The natural
+voice of the answers, in Portuguese and English, is a download there too
+(169 MB); without it, and in other languages, eSpeak NG reads them.
+
+It shares the session, the grammar, the safety gate and Settings with the
+Windows app, so what is in "What it shares with the Mac app" works here too.
+
+`versailles-linux` does from a terminal what is useful to diagnose: `probe`,
+`windows`, `screenshot`, `run "…"`, `open`, `say`, `listen`, `permissions`,
+`hardware` and `secrets`. For the extension to answer a build of yours, start
+the shell with `VERSAILLES_SHELL_TRUSTS=<folder of the build>/` (the last slash counts). More in
+[`docs/arquitetura/linux.md`](docs/arquitetura/linux.md) (Portuguese).
+
 ## Privacy
 
 - **No telemetry.** The app sends no usage data or error reports on its own.
@@ -246,7 +280,8 @@ cannot be read, and ChatGPT sign-in.
   in memory, never in a file, and passwords and cards are left out.
 - **Listening for the name is off by default.** When on, the microphone stays
   open (macOS shows the orange dot) and audio is checked on the Mac until you
-  call. For 25 seconds after a request, a short phrase without the name, even one
+  call. For 25 seconds after a request, a short phrase without the name, or a
+  longer one (up to 25 words) that asks for something or lists items, even one
   said to somebody else, may go to the text provider, with the text of the
   window in front and no picture, to tell whether it was for the app. What is
   clearly for somebody in the room stays on the Mac, and so does everything said
@@ -265,7 +300,7 @@ cannot be read, and ChatGPT sign-in.
 
 ## Not there yet
 
-- Linux. Parts of the code are portable, but there is no app.
+- Linux beyond Ubuntu 26.04 with GNOME.
 - A TV, another device or people talking nearby can still confuse it. It only
   removes sound that comes from this Mac.
 - The MCP server (`versailles-mcp`) is only a placeholder.

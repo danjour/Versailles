@@ -3,7 +3,9 @@ import VersaillesCore
 import VersaillesPlatform
 import VersaillesProviders
 import VersaillesRuntime
+#if os(Windows)
 import WinSDK
+#endif
 
 /// Settings: what each page says and what each change does. The window only knows lines (`SettingsLine`).
 public actor WindowsSettings {
@@ -14,6 +16,9 @@ public actor WindowsSettings {
         var setTheme: @Sendable (PillTheme) -> Void = { _ in }
         var microphone: @Sendable () async -> PermissionStatus = { .unknown }
         var openMicrophoneSettings: @Sendable () async -> Void = {}
+        /// Listens for some seconds: how loud the loudest moment was, and the words when a model of this computer reads them.
+        /// Nil: the microphone did not open.
+        var hearMicrophone: @Sendable () async -> (level: Float, words: String?)? = { nil }
         var computer: @Sendable () async -> HardwareInfo? = { nil }
         /// Of an installed app; a build made by hand has none.
         var version: String?
@@ -22,6 +27,8 @@ public actor WindowsSettings {
         /// The person's yes to the notice about their Claude plan.
         var acceptsClaudeRisk: @Sendable () async -> Bool = { false }
         var setSilent: @Sendable (Bool) async -> Void = { _ in }
+        /// The voice that stays loaded, or the listening for the name.
+        var voiceSettingsChanged: @Sendable () async -> Void = {}
         /// False when another program has it: the one before stays.
         var setShortcut: @Sendable (WindowsShortcut, _ name: String) -> Bool = { _, _ in true }
         var test: @Sendable (ConfiguredProvider) async -> ProviderConnectionReport
@@ -33,11 +40,16 @@ public actor WindowsSettings {
     let languages: [String]
     let outside: Outside
     private let voice: WindowsVoiceModels
+    /// The voices that say the answers, where they are not the system's.
+    private let answers: WindowsVoiceModels?
     private let store: ConfigurationStore
     private let secrets: any SecretStore
     private let events: AsyncStream<Event>.Continuation
     private var welcome = false
     private var microphone = PermissionStatus.unknown
+    /// What the test of the microphone says, and the test while it listens.
+    private var heardMicrophone: SettingsLine?
+    private(set) var hearing: Task<Void, Never>?
     private var computer: HardwareInfo?
 
     /// The provider as it is saved, and as the person left the fields. `draft` is nil while they are the same.
@@ -49,7 +61,7 @@ public actor WindowsSettings {
     private(set) var test: Task<Void, Never>?
 
     /// The download or removal of a voice, as last heard of.
-    private var voicePhase = WindowsVoiceModels.Phase.idle
+    private var voicePhase = WindowsVoiceModels.Phase.idle, answersPhase = WindowsVoiceModels.Phase.idle
     /// The voice over the internet as it is saved, and what was refused about it.
     private var speech: ConfiguredProvider?, refusedSpeech: (model: String?, why: String)?
     private var leftWordsOut = false
@@ -58,9 +70,9 @@ public actor WindowsSettings {
     private var shortcut: WindowsShortcut?, shortcutProblem: String?
 
     /// `settings`: a suite of its own instead of the app's, in tests.
-    init(store: ConfigurationStore, secrets: any SecretStore, voice: WindowsVoiceModels, outside: Outside, settings: String? = nil,
+    init(store: ConfigurationStore, secrets: any SecretStore, voice: WindowsVoiceModels, answers: WindowsVoiceModels? = nil, outside: Outside, settings: String? = nil,
          languages: [String] = Locale.preferredLanguages) {
-        (self.store, self.secrets, self.voice, self.outside, self.languages) = (store, secrets, voice, outside, languages)
+        (self.store, self.secrets, self.voice, self.answers, self.outside, self.languages) = (store, secrets, voice, answers, outside, languages)
         defaults = settings.flatMap { UserDefaults(suiteName: $0) } ?? .standard
         let (events, event) = AsyncStream<Event>.makeStream()
         self.events = event
@@ -78,17 +90,19 @@ public actor WindowsSettings {
 
     public init(assembly: WindowsSessionAssembly, host: WindowsUIHost) {
         let permissions = WindowsPermissionsProvider()
-        self.init(store: assembly.configurationStore, secrets: assembly.secrets, voice: assembly.voiceModels, outside: Outside(
+        self.init(store: assembly.configurationStore, secrets: assembly.secrets, voice: assembly.voiceModels, answers: assembly.answerVoices, outside: Outside(
             open: { host.openSettings($0, section: $1) },
             update: { host.updateSettings($0) },
             setTheme: { host.setTheme($0) },
             microphone: { await permissions.status(.microphone) },
             openMicrophoneSettings: { await permissions.openSystemSettings(for: .microphone) },
+            hearMicrophone: { await assembly.hearMicrophone() },
             computer: { await WindowsHardwareProfileProvider().current() },
             version: Self.installedVersion(),
             sessionPartsChanged: { assembly.sessionPartsChanged() },
-            acceptsClaudeRisk: { Self.askAboutClaudeRisk() },
+            acceptsClaudeRisk: { await Self.askAboutClaudeRisk(host) },
             setSilent: { await assembly.setSilentMode($0) },
+            voiceSettingsChanged: { await assembly.voiceSettingsChanged() },
             setShortcut: { host.setShortcut($0, name: $1) },
             test: { await ProviderConnectionTester(secretStore: assembly.secrets, transport: URLSessionTransport()).test($0) }))
     }
@@ -96,13 +110,17 @@ public actor WindowsSettings {
     deinit { events.finish() }
 
     /// The person's yes to using their Claude plan here, asked once, with the notice the Mac app shows. "No" is the default.
-    private static func askAboutClaudeRisk() -> Bool {
+    private static func askAboutClaudeRisk(_ host: WindowsUIHost) async -> Bool {
         let consent = ClaudeCodeRiskConsent()
         if consent.isAccepted { return true }
+        #if os(Windows)
         let text = ClaudeCodeRiskNotice.body() + "\n\n" + ClaudeCodeRiskNotice.acceptButton() + "?"
         let answer = MessageBoxW(nil, wideString(text), wideString(ClaudeCodeRiskNotice.title()),
                                  UINT(MB_YESNO) | UINT(MB_ICONWARNING) | UINT(MB_DEFBUTTON2) | UINT(MB_SETFOREGROUND) | UINT(MB_TOPMOST))
         guard answer == IDYES else { return false }
+        #else
+        guard await host.ask(ClaudeCodeRiskNotice.title(), ClaudeCodeRiskNotice.body(), yes: ClaudeCodeRiskNotice.acceptButton()) else { return false }
+        #endif
         consent.accept()
         return true
     }
@@ -142,7 +160,7 @@ public actor WindowsSettings {
         switch id {
         case "window.activated": await look()
         case "window.closed":
-            (welcome, refusedSpeech, leftWordsOut, shortcutProblem) = (false, nil, false, nil)
+            (welcome, refusedSpeech, leftWordsOut, shortcutProblem, heardMicrophone) = (false, nil, false, nil, nil)
             return await edit { $0 = saved }
         case "provider.type": await edit { $0.choose(value) }
         case "provider.model": await edit { $0.model = value }
@@ -158,16 +176,23 @@ public actor WindowsSettings {
             _ = outside.sessionPartsChanged()
         case "followUp.enabled": defaults.set(on, forKey: WakeSettings.followUpEnabledKey)
         case "followUp.seconds": Int(value).map { defaults.set(WakeSettings(followUpSeconds: $0).followUpSeconds, forKey: WakeSettings.followUpSecondsKey) }
+        case "voiceModel.kept":
+            VoiceModelResidency.setKeepVoiceModelLoaded(on, in: defaults)
+            await outside.voiceSettingsChanged()
+        case "wake.enabled": await changeWake { $0.isEnabled = on }
+        case "wake.phrases": await changeWake { $0.setPhrases(value.split(separator: ",").map(String.init)) }
+        case "wake.sensitivity": if let value = WakeSensitivity(rawValue: value) { await changeWake { $0.sensitivity = value } }
         case "sound.lowers": defaults.set(on, forKey: ListeningVolume.enabledKey)
         case "words": keep(words: value)
         case "replies.silent":
             defaults.set(on, forKey: WindowsSessionAssembly.silentModeDefaultsKey)
             await outside.setSilent(on)
-        case let id where id.hasPrefix("voice."):
-            guard let command = WindowsVoiceModels.Command(String(id.dropFirst("voice.".count))) else { return }
-            await voice.connect(changed: outside.sessionPartsChanged, moved: { [events] in events.yield(.voice) })
-            await voice.perform(command)
-            voicePhase = await voice.phase
+        case let id where id.hasPrefix("voice.") || id.hasPrefix("answers."):
+            guard let models = id.hasPrefix("voice.") ? voice : answers,
+                  let command = WindowsVoiceModels.Command(String(id.drop { $0 != "." }.dropFirst())) else { return }
+            await models.connect(changed: outside.sessionPartsChanged, moved: { [events] in events.yield(.voice) })
+            await models.perform(command)
+            await readPhases()
         case "shortcut.record": record(value)
         case "shortcut.restore":
             shortcutProblem = nil
@@ -190,6 +215,7 @@ public actor WindowsSettings {
             PillThemeSettings(theme: theme).save(to: defaults)
             outside.setTheme(theme)
         case "permission.microphone": return await outside.openMicrophoneSettings()
+        case "permission.hear": testMicrophone()
         case "privacy.history": PrivacySettings(useBrowserHistory: on).save(to: defaults)
         case "general.welcome": return await show(welcome: true)
         default: return
@@ -202,6 +228,33 @@ public actor WindowsSettings {
         microphone = await outside.microphone()
         if computer == nil { computer = await outside.computer() }
         await readProvider()
+    }
+
+    /// The words are shown here and kept nowhere.
+    private func testMicrophone() {
+        guard hearing == nil else { return }
+        heardMicrophone = .status(.plain, text("Fale alguma coisa…", "Say something…"))
+        hearing = Task {
+            let heard = await outside.hearMicrophone()
+            hearing = nil
+            heardMicrophone = switch heard {
+            case nil: .status(.bad, text("Não foi possível testar o microfone.", "Couldn't test the microphone."))
+            case let heard? where heard.level < Self.quietestVoice:
+                .status(.bad, text("Não ouvi nada. Veja qual microfone está escolhido no sistema, e o volume dele.",
+                                   "I heard nothing. Check which microphone the system uses, and its volume."))
+            case let heard?:
+                .status(.ok, heard.words.map { text("Ouvi: “\($0)”", "I heard: “\($0)”") } ?? text("Ouvi você.", "I heard you."))
+            }
+            outside.update(SettingsLine.encode(lines))
+        }
+    }
+
+    /// With less than this the listening for the name does not notice a voice either.
+    private static let quietestVoice: Float = 0.012
+
+    var microphoneTest: [SettingsLine] {
+        [.row(text("Testar o microfone", "Test the microphone"), text("Fale por alguns segundos. Nada é gravado.", "Speak for a few seconds. Nothing is recorded.")),
+         heardMicrophone, hearing == nil ? .button("permission.hear", text("Testar", "Test")) : nil].compactMap { $0 }
     }
 
     private var confirmations: UserDefaultsConfirmationPreferencesStore { .init(defaults: defaults) }
@@ -355,8 +408,10 @@ extension WindowsSettings {
 // MARK: - The voice
 
 extension WindowsSettings {
+    private func readPhases() async { (voicePhase, answersPhase) = (await voice.phase, await answers?.phase ?? .idle) }
+
     private func lookAtVoice() async {
-        voicePhase = await voice.phase
+        await readPhases()
         outside.update(SettingsLine.encode(lines))
     }
 
@@ -383,10 +438,50 @@ extension WindowsSettings {
         _ = outside.sessionPartsChanged()
     }
 
+    private func changeWake(_ change: (inout WakeSettings) -> Void) async {
+        var wake = WakeSettings.load(from: defaults)
+        change(&wake)
+        // With no phrase left there is nothing to call it by.
+        if wake.phrases.isEmpty { wake.setPhrases(WakeSettings.suggestedPhrases(preferredLanguages: languages)) }
+        wake.save(to: defaults)
+        await outside.voiceSettingsChanged()
+    }
+
+    /// Only with a model on this computer: what is said to nobody goes nowhere else.
+    private func wakeLines(_ wake: WakeSettings) -> [SettingsLine] {
+        guard voice.inUse != nil else { return [] }
+        var lines: [SettingsLine] = [
+            .row(text("Manter a voz sempre pronta", "Keep voice always ready"),
+                 text("Responde mais rápido ao apertar o atalho, mas ocupa cerca de 1 GB de memória o tempo todo.",
+                      "Responds faster when you press the shortcut, but takes about 1 GB of memory all the time.")),
+            .toggle("voiceModel.kept", VoiceModelResidency.keepVoiceModelLoaded(in: defaults)),
+        ]
+        #if os(Linux)
+        lines += [
+            .group(WakeSettingsText.title(preferredLanguages: languages)),
+            .row(WakeSettingsText.toggle(preferredLanguages: languages),
+                 text("Diga “Versailles, abre o YouTube” sem apertar nada. O microfone fica ligado enquanto o app está aberto, e tudo é conferido neste computador: nenhum áudio sai daqui antes de você chamar.",
+                      "Say “Versailles, open YouTube” without pressing anything. The microphone stays on while the app is open, and everything is checked on this computer: no audio leaves it before you call.")),
+            .toggle("wake.enabled", wake.isEnabled),
+        ]
+        if wake.isEnabled {
+            lines += [
+                .row(WakeSettingsText.phrasesTitle(preferredLanguages: languages), text("Separadas por vírgula. Só valem no começo da fala.",
+                                                                                        "Separated by commas. Only at the start of what you say.")),
+                .text("wake.phrases", value: wake.phrases.joined(separator: ", "), width: 260, hint: ""),
+                .row(WakeSettingsText.sensitivityTitle(preferredLanguages: languages)),
+                .list("wake.sensitivity", value: wake.sensitivity.rawValue, width: 200,
+                      WakeSensitivity.allCases.map { .init(value: $0.rawValue, title: WakeSettingsText.sensitivity($0, preferredLanguages: languages)) }),
+            ]
+        }
+        #endif
+        return lines
+    }
+
     private var voicePage: [SettingsLine] {
         let wake = WakeSettings.load(from: defaults)
         var lines: [SettingsLine] = [.page(.voice, title: text("Voz", "Voice")), .group(text("Voz neste computador", "Voice on this computer"))]
-        lines += modelLines(voicePhase) + [.group(text("Voz pela internet", "Voice over the internet"))] + speechLines
+        lines += modelLines(voicePhase, of: voice) + wakeLines(wake) + [.group(text("Voz pela internet", "Voice over the internet"))] + speechLines
         lines += [
             .group(text("Enquanto você fala", "While you speak")),
             .row(SpeechLanguage.settingTitle(preferredLanguages: languages)),
@@ -411,6 +506,7 @@ extension WindowsSettings {
         }
         return lines + [
             .group(text("Respostas", "Replies")),
+        ] + (answers.map { modelLines(answersPhase, of: $0, "answers") } ?? []) + [
             .row(text("Modo silencioso", "Silent mode"), text("Desativa as respostas faladas.", "Turns off spoken replies.")),
             .toggle("replies.silent", defaults.bool(forKey: WindowsSessionAssembly.silentModeDefaultsKey)),
         ]
@@ -425,27 +521,30 @@ extension WindowsSettings {
     }
 
     /// One download or removal at a time: until it ends, the other models only go in and out of use.
-    func modelLines(_ phase: WindowsVoiceModels.Phase) -> [SettingsLine] {
+    func modelLines(_ phase: WindowsVoiceModels.Phase, of voice: WindowsVoiceModels, _ page: String = "voice") -> [SettingsLine] {
         voice.models.flatMap { model -> [SettingsLine] in
-            let speed = model == .fluidPro ? text("Mais preciso, mais lento.", "More accurate, slower.") : text("Rápido.", "Fast.")
+            let isAnswers = page == "answers"
+            let name = isAnswers ? text("Voz natural", "Natural voice") : model.name
+            let speed = isAnswers ? text("Em português e inglês. Sem ela, a voz é a do sistema.", "In Portuguese and English. Without it, the voice is the system's.")
+                : model == .fluidPro ? text("Mais preciso, mais lento.", "More accurate, slower.") : text("Rápido.", "Fast.")
             let size = "\(model.downloadBytes / 1_000_000) MB"
             if case .downloading(model.id, let percent) = phase {
-                return [.row(model.name, "\(speed) \(text("Baixando \(percent)% de \(size).", "Downloading \(percent)% of \(size)."))"), .progress(percent),
-                        .button("voice.cancel", text("Cancelar", "Cancel"))]
+                return [.row(name, "\(speed) \(text("Baixando \(percent)% de \(size).", "Downloading \(percent)% of \(size)."))"), .progress(percent),
+                        .button("\(page).cancel", text("Cancelar", "Cancel"))]
             }
-            var lines: [SettingsLine] = [.row(model.name, "\(speed) \(size). \(text("O áudio não sai deste computador.", "The audio does not leave this computer."))")]
+            var lines: [SettingsLine] = [.row(name, "\(speed) \(size). \(isAnswers ? text("O texto não sai deste computador.", "The text does not leave this computer.") : text("O áudio não sai deste computador.", "The audio does not leave this computer."))")]
             if phase == .removing(model.id) { return lines + [.status(.plain, text("Removendo…", "Removing…"))] }
             if case .failed(model.id, let failure) = phase { lines.append(.status(.bad, failure.text(preferredLanguages: languages))) }
             let isFree = phase.model == nil
             guard voice.isInstalled(model) else {
-                return isFree ? lines + [.button("voice.get:\(model.id)", text("Baixar", "Download"))] : lines
+                return isFree ? lines + [.button("\(page).get:\(model.id)", text("Baixar", "Download"))] : lines
             }
             if voice.inUse == model {
-                lines += [.status(.ok, text("Em uso", "In use")), .button("voice.off", text("Não usar", "Do not use"))]
+                lines += [.status(.ok, text("Em uso", "In use")), .button("\(page).off", text("Não usar", "Do not use"))]
             } else {
-                lines.append(.button("voice.use:\(model.id)", text("Usar", "Use")))
+                lines.append(.button("\(page).use:\(model.id)", text("Usar", "Use")))
             }
-            return isFree ? lines + [.button("voice.remove:\(model.id)", text("Remover", "Remove"))] : lines
+            return isFree ? lines + [.button("\(page).remove:\(model.id)", text("Remover", "Remove"))] : lines
         }
     }
 
@@ -522,7 +621,11 @@ extension WindowsSettings {
 // MARK: - The pages
 
 extension WindowsSettings {
+    #if os(Windows)
     func text(_ portuguese: String, _ english: String) -> String { appText(portuguese, english, preferredLanguages: languages) }
+    #else
+    func text(_ portuguese: String, _ english: String) -> String { onLinux(appText(portuguese, english, preferredLanguages: languages)) }
+    #endif
 
     /// Every page, as the window draws them.
     var lines: [SettingsLine] {
@@ -581,9 +684,13 @@ extension WindowsSettings {
         let locale = OnboardingLocale.system(preferredLanguages: languages), preferences = confirmations.load()
         // Written for the Mac: its keys and its programs.
         func here(_ text: String) -> String {
-            [("Cmd+W", "Ctrl+W"), ("Cmd+Q", "Alt+F4"), ("Ajustes do Sistema", "Configurações do Windows"), ("System Settings", "Windows Settings"),
+            #if os(Linux)
+            return onLinux(text)
+            #else
+            return [("Cmd+W", "Ctrl+W"), ("Cmd+Q", "Alt+F4"), ("Ajustes do Sistema", "Configurações do Windows"), ("System Settings", "Windows Settings"),
              ("o app Senhas", "um gerenciador de senhas"), ("opening Passwords", "opening a password manager"),
              ("to Trash", "to the Recycle Bin"), ("the Trash", "the Recycle Bin")].reduce(text) { $0.replacingOccurrences(of: $1.0, with: $1.1) }
+            #endif
         }
         return [
             .page(.confirmations, title: Shared.tabTitle(locale: locale), detail: Shared.sectionFooter(locale: locale)),
@@ -621,6 +728,7 @@ extension WindowsSettings {
         ]
     }
 
+    #if os(Windows)
     private var permissionsPage: [SettingsLine] {
         let allowed = SettingsLine.status(.ok, text("Liberado", "Allowed"))
         let hears: SettingsLine = switch microphone {
@@ -634,6 +742,7 @@ extension WindowsSettings {
             .row(text("Microfone", "Microphone"), text("Para ouvir seus pedidos.", "To hear your requests.")),
             hears,
             .button("permission.microphone", text("Abrir no Windows", "Open in Windows")),
+        ] + (microphone == .granted ? microphoneTest : []) + [
             .row(text("Ler a tela, clicar e digitar", "Read the screen, click and type"),
                  text("O Windows não pede permissão para isto.", "Windows asks for no permission for this.")),
             allowed,
@@ -641,6 +750,9 @@ extension WindowsSettings {
                        "Windows does not let Versailles act on programs opened as administrator.")),
         ]
     }
+    #else
+    private var permissionsPage: [SettingsLine] { linuxPermissionsPage(microphone, test: microphone == .granted ? microphoneTest : []) }
+    #endif
 
     private var privacyPage: [SettingsLine] {
         [
@@ -656,7 +768,11 @@ extension WindowsSettings {
     private var generalPage: [SettingsLine] {
         let about = computer.map { computer in
             let memory = (Double(computer.physicalMemoryBytes) / 1_073_741_824).rounded()
+            #if os(Windows)
             return "\(computer.chip), \(Int(memory)) GB, Windows \(computer.osVersion.patch >= 22_000 ? 11 : 10)"
+            #else
+            return "\(computer.chip), \(Int(memory)) GB, \(computer.osName) \(computer.osVersion.major).\(String(computer.osVersion.minor + 100).dropFirst())"
+            #endif
         }
         return [
             .page(.general, title: text("Geral", "General")),

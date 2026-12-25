@@ -49,10 +49,30 @@ struct NativeMicrophone: Sendable {
     typealias Handle = UnsafeMutableRawPointer
     var start: @Sendable (_ rate: Int32, _ channels: Int32, _ onChunk: versailles_win_audio_chunk_callback,
                           _ onError: versailles_win_audio_error_callback, _ context: UnsafeMutableRawPointer) -> Handle? = {
+        #if os(Linux)
+        RoomMicrophone.shared.start(rate: $0, channels: $1, onChunk: $2, onError: $3, context: $4)
+        #else
         versailles_win_audio_input_start($0, $1, $2, $3, $4)
+        #endif
     }
     /// Waits for the thread that listens.
-    var stop: @Sendable (Handle) -> Void = { versailles_win_audio_input_stop($0) }
+    var stop: @Sendable (Handle) -> Void = {
+        #if os(Linux)
+        RoomMicrophone.shared.stop($0)
+        #else
+        versailles_win_audio_input_stop($0)
+        #endif
+    }
+
+    /// Who said words heard over what this computer plays (`SessionCoordinator.Dependencies.measureVoice`), which `read` may have to
+    /// write down too. Nil: nobody can tell.
+    static func whoSaid(_ words: String, at times: [UInt64]?, read: ParakeetHearing?) async -> MeasuredVoice? {
+        #if os(Linux)
+        await RoomMicrophone.shared.played?.whoSaid(words, at: times, read: read)
+        #else
+        nil
+        #endif
+    }
 }
 
 struct NativeSpeakers: Sendable {
@@ -153,7 +173,7 @@ public final class WindowsAudioInput: AudioInput, @unchecked Sendable {
         }
     }
 
-    private static func nowNanos() -> UInt64 {
+    static func nowNanos() -> UInt64 {
         UInt64(Date().timeIntervalSince1970 * 1_000_000_000)
     }
 }
@@ -244,7 +264,11 @@ public final class WindowsAudioOutput: AudioOutput, @unchecked Sendable {
 public final class WindowsSapiTextToSpeechProvider: TextToSpeechProvider, @unchecked Sendable {
     public let id = ProviderID(rawValue: "windows-sapi-tts")
     public let kind: ProviderKind = .textToSpeech
+    #if os(Windows)
     public let displayName = "Windows Speech (SAPI)"
+    #else
+    public let displayName = "eSpeak NG"
+    #endif
     /// `.audioOutput` is not a Capability case; textToSpeech is the
     /// capability this provider satisfies.
     public let capabilities: Set<Capability> = [.textToSpeech]

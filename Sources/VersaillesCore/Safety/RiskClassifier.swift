@@ -152,9 +152,14 @@ public enum RiskClassifier {
             if SafetyTextAnalysis.normalized(name) == "axpress" {
                 return classifyClick(step: step, context: context)
             }
-            // More or less of a player's sound, or another moment of what it plays: the same control takes it back.
-            if context.target.surroundings.movesAPlayer, ["axincrement", "axdecrement"].contains(SafetyTextAnalysis.normalized(name)) {
+            // A little more or less of a sound, of the light or of the size of a picture: the same control takes it back.
+            if context.target.surroundings.isOrdinarySlider, ["axincrement", "axdecrement"].contains(SafetyTextAnalysis.normalized(name)) {
                 return (.low, [])
+            }
+            // An item's own way to be deleted ("lixo", in the notes): what a Delete on its row does.
+            if AskedDeletion.deletes(name) {
+                let isGone = deletesForGood(name, context) || AskedDeletion.deletesTheItem(name) && !isKept(context)
+                return isGone ? (.high, [.permanentDelete]) : (.medium, [.possibleDataLoss])
             }
             return (.medium, [.unknownTarget])
         case let .press(combo):
@@ -193,7 +198,8 @@ public enum RiskClassifier {
     static func isInstaller(_ app: AppRef?) -> Bool {
         guard let app else { return false }
         if let bundle = normalizedBundleIdentifier(app.bundleID),
-           installerBundleIdentifiers.contains(bundle) || bundle.hasPrefix("com.apple.installassistant") || bundle.split(separator: ".").contains(where: {
+           installerBundleIdentifiers.contains(bundle) || KnownApplications.installerDesktopNames.contains(bundle)
+               || bundle.hasPrefix("com.apple.installassistant") || bundle.split(separator: ".").contains(where: {
                $0.hasPrefix("installer") || $0.hasSuffix("installer") && !$0.hasSuffix("uninstaller")
            }) { return true }
         let name = RequestIntent.words(SafetyTextAnalysis.normalized(app.name))
@@ -264,12 +270,13 @@ public enum RiskClassifier {
 
     /// Whether `application` is an installer or one of those tools: what is pressed in it is no ordinary button.
     static func changesTheSystem(_ application: String?) -> Bool {
-        normalizedBundleIdentifier(application).map { installerBundleIdentifiers.contains($0) || isSystemTool($0) } ?? false
+        normalizedBundleIdentifier(application).map {
+            installerBundleIdentifiers.contains($0) || KnownApplications.installerDesktopNames.contains($0) || isSystemTool($0)
+        } ?? false
     }
 
     private static func isSystemTool(_ bundle: String) -> Bool {
-        systemToolBundleIdentifiers.contains(bundle)
-            || KnownApplications.systemToolExecutableNames.contains(KnownApplications.executableStem(ofPathLike: bundle))
+        systemToolBundleIdentifiers.contains(bundle) || KnownApplications.isSystemTool(bundle)
     }
 
     /// Why an open-application step needs a confirmation even at low risk, or nil.
@@ -468,7 +475,7 @@ public enum RiskClassifier {
         case "w" where combo.modifiers == [.command]:
             return (.medium, [.possibleDataLoss])
         case "delete" where combo.modifiers == [.command]:
-            if saysForGood(context) { return (.high, [.permanentDelete]) }
+            if saysForGood(context) || isListItem(context.target.element) && !isKept(context) { return (.high, [.permanentDelete]) }
             return (.medium, [.possibleDataLoss])
         case "delete" where combo.modifiers.contains(.command)
             && !combo.modifiers.isDisjoint(with: [.option, .shift])
@@ -484,7 +491,8 @@ public enum RiskClassifier {
         case "delete" where combo.modifiers.isEmpty && isListItem(context.target.element),
              "forward-delete" where combo.modifiers.isEmpty && isListItem(context.target.element):
             // On a selected note, message or reminder the key deletes the item, not a letter (G4, 21/12/2026).
-            return (.medium, [.possibleDataLoss])
+            if isInASpreadsheet(context) { return (.medium, [.possibleDataLoss]) }
+            return context.target.surroundings.isAmongDeletedItems || !isKept(context) ? (.high, [.permanentDelete]) : (.medium, [.possibleDataLoss])
         case "q" where combo.modifiers == [.command]:
             return (.medium, [.possibleDataLoss])
         case "escape" where combo.modifiers.contains(.command) && combo.modifiers.contains(.option):
@@ -860,9 +868,30 @@ public enum RiskClassifier {
         ])
     }
 
+    /// Whether an item deleted there is known to stay somewhere: in one of the Mac's own applications that keep it, or in one whose window shows
+    /// the place. Anywhere else nobody knows of a way back, and it is asked about like what has none.
+    private static func isKept(_ context: SafetyContext) -> Bool {
+        AskedDeletion.isKept(by: context.target.app) || context.target.surroundings.showsWhereDeletedThingsStay
+    }
+
+    /// The key only clears what is written in a cell of a spreadsheet, and ⌘Z writes it again. A whole line or a sheet of it is an item.
+    private static func isInASpreadsheet(_ context: SafetyContext) -> Bool {
+        context.target.surroundings.isACellOfATable && !context.target.surroundings.isAmongDeletedItems
+            && ItemApplications.kinds(madeBy: context.target.app?.bundleID).contains(.spreadsheet)
+    }
+
     /// Whether what is around Cmd+Delete says that it deletes for good.
     static func saysForGood(_ context: SafetyContext) -> Bool {
-        containsAny(elementAndWindowText(context), ["permanent", "permanentemente", "empty trash", "esvaziar lixeira"])
+        context.target.surroundings.isAmongDeletedItems
+            || containsAny(elementAndWindowText(context), ["permanent", "permanentemente", "empty trash", "esvaziar lixeira"])
+    }
+
+    /// Whether an item's own action called `name` leaves no way back: by its name, by where the item is, or because a whole conversation goes
+    /// with it, which the applications of messages keep nowhere.
+    static func deletesForGood(_ name: String, _ context: SafetyContext) -> Bool {
+        saysForGood(context) || containsAny(SafetyTextAnalysis.normalized(name), [
+            "imediatamente", "immediately", "permanente", "permanentemente", "permanently", "para sempre", "forever", "definitivamente", "esvaziar", "empty",
+        ]) || context.target.sensitiveFlows.contains(.messaging) && ConfirmationQuestion.itemNoun(for: context.target.app) == nil
     }
 
     private static func elementAndWindowText(_ context: SafetyContext) -> String {
