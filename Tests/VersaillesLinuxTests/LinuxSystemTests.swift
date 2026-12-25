@@ -139,7 +139,7 @@ struct LinuxSystemTests {
     func permissions() async throws {
         let bench = try Bench()
         defer { bench.end() }
-        let off = await bench.settings.linuxPermissionsPage(.unknown, reads: false), on = await bench.settings.linuxPermissionsPage(.granted, reads: true)
+        let off = await bench.settings.linuxPermissionsPage(.unknown, reads: false, isHyprland: false), on = await bench.settings.linuxPermissionsPage(.granted, reads: true, isHyprland: false)
         #expect(off.contains(.status(.bad, "Desligada")) && off.contains(.status(.plain, "Nenhum microfone encontrado")))
         #expect(off.contains { if case let .note(text) = $0 { text.contains("Saia da sua conta") } else { false } })
         #expect(on.filter { $0 == .status(.ok, "Liberado") }.count == 2)

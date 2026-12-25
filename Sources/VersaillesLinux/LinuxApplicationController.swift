@@ -8,7 +8,7 @@ import VersaillesRuntime
 ///
 /// `open(application:)` takes the name of a program that is installed and shown to the person, never a command.
 public final class LinuxApplicationController: ApplicationController, @unchecked Sendable {
-    private let shell = GnomeShell()
+    private let shell = DesktopShell()
     private let entries: DesktopEntries
 
     public convenience init() { self.init(entries: .shared) }
@@ -28,6 +28,10 @@ public final class LinuxApplicationController: ApplicationController, @unchecked
         "microsoft-edge": ["Microsoft Edge", "Edge"], "code": ["Visual Studio Code", "VS Code"], "code_code": ["Visual Studio Code", "VS Code"],
         "snap-store_snap-store": ["App Center", "Loja", "Ubuntu Software"],
         "thunderbird_thunderbird": ["Mail", "Correio", "Thunderbird"], "org.mozilla.thunderbird": ["Mail", "Correio", "Thunderbird"],
+        // Omarchy names some of its launchers for what they open.
+        "omarchy-browser": ["Navegador"], "folio": ["Files", "Arquivos", "Ficheiros", "Gerenciador de arquivos", "File manager"],
+        "omawrite": ["Text Editor", "Editor de texto", "Bloco de notas", "Notepad"], "omacalc": ["Calculator", "Calculadora"],
+        "foot": ["Terminal"], "alacritty": ["Terminal"], "com.mitchellh.ghostty": ["Terminal"], "kitty": ["Terminal"],
         "org.gnome.evolution": ["Evolution"], "libreoffice-writer": ["Writer", "Microsoft Word", "Word"],
         "libreoffice-calc": ["Calc", "Microsoft Excel", "Excel"], "libreoffice-impress": ["Impress", "Microsoft PowerPoint", "PowerPoint"],
     ]
@@ -98,7 +102,12 @@ public final class LinuxApplicationController: ApplicationController, @unchecked
         }
         let before = try await shell.state()
         try await shell.call("Open", Program(app: entry.id))
-        let window = try await window(besides: before) { DesktopEntry.identifier(of: $0.app ?? "").lowercased() == entry.identifier.lowercased() }
+        let known = Set(before.windows.map(\.id))
+        let window = try await window(besides: before) {
+            DesktopEntry.identifier(of: $0.app ?? "").lowercased() == entry.identifier.lowercased()
+                // The launchers of Omarchy open whichever terminal or browser the person chose, under its own name.
+                || entry.identifier.hasPrefix("omarchy-") && $0.focused && !known.contains($0.id)
+        }
         return window?.appRef ?? AppRef(bundleID: entry.identifier, name: entry.name(in: Locale.preferredLanguages), pid: 0)
     }
 
@@ -166,7 +175,7 @@ public final class LinuxApplicationController: ApplicationController, @unchecked
     private static func stateNow() -> ShellState? {
         last.lock.withLock {
             if let value = last.value, value.at.duration(to: .now) < .milliseconds(250) { return value.state }
-            let state = GnomeShell().callNow("Windows", as: ShellState.self)
+            let state = DesktopShell().stateNow()
             last.value = (state, .now)
             return state
         }

@@ -23,6 +23,8 @@
 #else
 // On Linux only what the shared code uses is there, in the folder `linux`.
 #include <sqlite3.h>
+// Named here too, so that a folder built before it was there notices it: a new header alone does not build the module again.
+#include "versailles_hyprland.h"
 #endif
 
 #ifdef __cplusplus

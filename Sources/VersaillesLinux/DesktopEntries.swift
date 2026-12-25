@@ -2,6 +2,7 @@ import CLinux
 import Foundation
 import Glibc
 import VersaillesCore
+import VersaillesRuntime
 
 /// A program as its desktop file describes it (`org.gnome.Calculator.desktop`).
 struct DesktopEntry: Equatable, Sendable {
@@ -10,9 +11,19 @@ struct DesktopEntry: Equatable, Sendable {
     var names: [String: String]
     var otherNames: [String: String] = [:]
     var command: String?
+    /// What its windows call themselves, when that is not the name of the file.
+    var windowClass: String?
     var categories: Set<String> = []
     var isShown = true
+    /// It is started by asking for it on the session bus.
+    var startsOnTheBus = false
     var path: String
+
+    /// What starts it, with an address or a folder when there is one. `gio launch` leaves before a program that starts on
+    /// the bus is up, and the bus then drops what it was asked: the program runs with no window. The other waits for it.
+    func launching(_ address: String? = nil) -> [String] {
+        (startsOnTheBus ? ["gapplication", "launch", identifier] : ["gio", "launch", path]) + [address].compactMap { $0 }
+    }
 
     /// The identifier the rest of the app knows it by.
     var identifier: String { Self.identifier(of: id) }
@@ -36,7 +47,7 @@ struct DesktopEntry: Equatable, Sendable {
     }()
 
     /// Nil when the file describes no program.
-    init?(id: String, path: String, contents: String, desktop: String = "GNOME") {
+    init?(id: String, path: String, contents: String, desktop: String = DesktopShell.name) {
         var values: [String: String] = [:], isOurs = false
         for line in contents.split(whereSeparator: \.isNewline) {
             if line.hasPrefix("[") { isOurs = line == "[Desktop Entry]"; continue }
@@ -56,6 +67,8 @@ struct DesktopEntry: Equatable, Sendable {
             if let name = translate(pack, otherNames[""]) { otherNames[language] = otherNames[language] ?? name }
         }
         command = values["Exec"]
+        startsOnTheBus = values["DBusActivatable"] == "true"
+        windowClass = values["StartupWMClass"].flatMap { $0.isEmpty ? nil : $0 }
         func list(_ key: String) -> Set<String>? { values[key].map { Set($0.split(separator: ";").map(String.init)) } }
         categories = list("Categories") ?? []
         isShown = values["NoDisplay"] != "true" && list("OnlyShowIn")?.contains(desktop) != false && list("NotShowIn")?.contains(desktop) != true
@@ -74,6 +87,8 @@ final class DesktopEntries: @unchecked Sendable {
 
     private let lock = NSLock()
     private var entries: [String: DesktopEntry]?
+    /// By the class of their windows, in lowercase.
+    private var classes: [String: DesktopEntry] = [:]
     private let folders: [String]
 
     init(folders: [String] = DesktopEntries.folders(ProcessInfo.processInfo.environment)) { self.folders = folders }
@@ -104,11 +119,23 @@ final class DesktopEntries: @unchecked Sendable {
                 found[key] = entry
             }
         }
-        lock.withLock { entries = found }
+        // One that is shown before one that is not: a launcher and the piece it starts may give the same class.
+        let named = found.values.filter { $0.windowClass != nil }.sorted { ($0.isShown ? 0 : 1, $0.id) < ($1.isShown ? 0 : 1, $1.id) }
+        let classes = Dictionary(named.map { ($0.windowClass!.lowercased(), $0) }, uniquingKeysWith: { first, _ in first })
+        lock.withLock { (entries, self.classes) = (found, classes) }
         return found
     }
 
     func entry(_ identifier: String?) -> DesktopEntry? { identifier.flatMap { all[DesktopEntry.identifier(of: $0).lowercased()] } }
+
+    /// The program of a window, where the desktop does not tell it: by the class the window has, or had when it opened.
+    func entry(ofWindow wmClass: String, orAtFirst first: String = "") -> DesktopEntry? {
+        let all = all, classes = lock.withLock { classes }
+        for name in [wmClass, first] where !name.isEmpty {
+            if let entry = classes[name.lowercased()] ?? all[name.lowercased()] { return entry }
+        }
+        return nil
+    }
 }
 
 // MARK: - Processes
@@ -129,18 +156,30 @@ func parentProcess(of pid: Int32) -> Int32? {
     return stat[stat.index(after: end)...].split(separator: " ").dropFirst().first.flatMap { Int32($0) }
 }
 
+/// A page that a browser shows in a window of its own has no file, and is known by the browser: the gate must know that it is one.
+private let browsersByExecutable = [
+    "chrome": "google-chrome", "chromium": "chromium", "brave": "brave-browser", "msedge": "microsoft-edge", "vivaldi-bin": "vivaldi-stable",
+    "opera": "opera", "helium": "helium",
+]
+
 /// How a program is named to the rest of the app: its name in the person's language and the identifier of its desktop file.
 /// One without a desktop file is known by its executable, as on Windows.
+/// - Parameter executable: of the process, when it is known already.
 func applicationReference(pid: Int32, desktopFile: String?, wmClass: String? = nil, title: String = "",
-                          entries: DesktopEntries = .shared) -> AppRef {
+                          entries: DesktopEntries = .shared, executable: String? = nil) -> AppRef {
+    let path = executable ?? processExecutablePath(pid: pid)
     guard let entry = entries.entry(desktopFile) ?? entries.entry(wmClass) else {
-        let path = processExecutablePath(pid: pid)
-        let name = path?.split(separator: "/").last.map(String.init) ?? processName(pid) ?? (title.isEmpty ? "pid-\(pid)" : title)
+        let program = path?.split(separator: "/").last.map(String.init)
+        if let program, let browser = browsersByExecutable[program] {
+            return AppRef(bundleID: browser, name: entries.entry(browser)?.name(in: Locale.preferredLanguages) ?? program, pid: pid)
+        }
+        let name = program ?? processName(pid) ?? (title.isEmpty ? "pid-\(pid)" : title)
         return AppRef(bundleID: path ?? wmClass, name: name, pid: pid)
     }
     var name = entry.name(in: Locale.preferredLanguages)
-    // The gate knows the usual terminals by their identifier. One it never heard of says what it is in its own file, and the
-    // gate must know that what is typed there is run.
-    if entry.categories.contains("TerminalEmulator"), !KnownApplications.isTerminal(entry.identifier) { name = "Terminal" }
+    // The gate knows the usual terminals by their identifier. One it never heard of says what it is in its own file, and one
+    // that runs a program under the name of that program, as Omarchy opens them, is still a terminal by its process: the gate
+    // must know that what is typed there is run.
+    if !KnownApplications.isTerminal(entry.identifier), entry.categories.contains("TerminalEmulator") || KnownApplications.isTerminal(path) { name = "Terminal" }
     return AppRef(bundleID: entry.identifier, name: name, pid: pid)
 }

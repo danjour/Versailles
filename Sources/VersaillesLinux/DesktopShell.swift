@@ -1,42 +1,24 @@
-import CLinux
 import Foundation
-import Glibc
 import VersaillesCore
+import VersaillesRuntime
 
 /// One window, as the shell tells it. In points of the screen, the same the mouse moves in.
-struct ShellWindow: Decodable, Sendable, Equatable {
+struct ShellWindow: Sendable, Equatable {
     var id: UInt64
     var pid: Int32
     var title: String
     /// `MetaWindowType`: 0 normal, 1 desktop, 2 dock, 3 dialog, 4 modal dialog; the menus come from 8 on.
-    var kind: Int
+    var kind = 0
     /// The file that describes its application, `org.gnome.Calculator.desktop`.
     var app: String?
     var wmClass: String?
     var frame: Rect
-    /// With the shadow around it. Nil from an older extension.
+    /// With the shadow around it. Nil from an older extension, and from Hyprland, which does not tell.
     var surface: Rect?
     var focused: Bool
     /// Drawn by the layer for old programs, which counts in pixels.
     var x11: Bool
     var shown: Bool
-
-    enum CodingKeys: CodingKey { case id, pid, title, kind, app, wmClass, frame, surface, focused, x11, shown }
-
-    init(from decoder: Decoder) throws {
-        let values = try decoder.container(keyedBy: CodingKeys.self)
-        id = try values.decode(UInt64.self, forKey: .id)
-        pid = try values.decode(Int32.self, forKey: .pid)
-        title = try values.decode(String.self, forKey: .title)
-        kind = try values.decode(Int.self, forKey: .kind)
-        app = try values.decodeIfPresent(String.self, forKey: .app)
-        wmClass = try values.decodeIfPresent(String.self, forKey: .wmClass)
-        frame = try Rect(numbers: values.decode([Double].self, forKey: .frame))
-        surface = try values.decodeIfPresent([Double].self, forKey: .surface).map(Rect.init(numbers:))
-        focused = try values.decode(Bool.self, forKey: .focused)
-        x11 = try values.decode(Bool.self, forKey: .x11)
-        shown = try values.decode(Bool.self, forKey: .shown)
-    }
 
     /// A program's own window, not its menus nor the desktop.
     var isMain: Bool { [0, 3, 4, 5].contains(kind) }
@@ -66,6 +48,25 @@ struct ShellWindow: Decodable, Sendable, Equatable {
     }
 
     var appRef: AppRef { applicationReference(pid: pid, desktopFile: app, wmClass: wmClass, title: title) }
+}
+
+extension ShellWindow: Decodable {
+    enum CodingKeys: CodingKey { case id, pid, title, kind, app, wmClass, frame, surface, focused, x11, shown }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        id = try values.decode(UInt64.self, forKey: .id)
+        pid = try values.decode(Int32.self, forKey: .pid)
+        title = try values.decode(String.self, forKey: .title)
+        kind = try values.decode(Int.self, forKey: .kind)
+        app = try values.decodeIfPresent(String.self, forKey: .app)
+        wmClass = try values.decodeIfPresent(String.self, forKey: .wmClass)
+        frame = try Rect(numbers: values.decode([Double].self, forKey: .frame))
+        surface = try values.decodeIfPresent([Double].self, forKey: .surface).map(Rect.init(numbers:))
+        focused = try values.decode(Bool.self, forKey: .focused)
+        x11 = try values.decode(Bool.self, forKey: .x11)
+        shown = try values.decode(Bool.self, forKey: .shown)
+    }
 }
 
 /// Where the window of a program is, for the places it tells.
@@ -102,6 +103,8 @@ struct ShellState: Decodable, Sendable {
         var frame: [Double]
         var primary: Bool
         var scale: Double
+        /// What Hyprland calls it. GNOME takes the picture of all of them at once, and needs no name.
+        var name: String?
         var rect: Rect { (try? Rect(numbers: frame)) ?? Rect(x: 0, y: 0, width: 0, height: 0) }
     }
 
@@ -109,7 +112,7 @@ struct ShellState: Decodable, Sendable {
     var windows: [ShellWindow]
     var screens: [Screen]
     var pointer: [Double]
-    var overview: Bool
+    var overview = false
     /// The system asks the person something over everything, as the administrator's password. Nil from an older extension:
     /// after an update, the one GNOME loaded at the last login stays until the next.
     var asking: Bool?
@@ -133,15 +136,44 @@ struct ShellState: Decodable, Sendable {
     func window(at point: Point) -> ShellWindow? { windows.first { $0.shown && $0.frame.contains(point) } }
 }
 
-/// The extension of Versailles in the GNOME Shell (`Resources/linux`), the only one that may see the windows, press keys and
-/// move the mouse on Wayland.
-struct GnomeShell: Sendable {
-    static let name = "dev.versailles.Shell", path = "/dev/versailles/Shell", extensionID = "versailles@versailles.dev"
-    private let bus: SessionBus
+/// A picture of the screen, or of all of them together, and the place of what it shows.
+struct ShellPicture: Sendable {
+    var pixels: LinuxScreenSource.Pixels
+    var area: Rect
+}
 
-    init(bus: SessionBus = .session) { self.bus = bus }
+/// What Wayland leaves only to the desktop: the windows, the mouse, the keys, the picture of the screen, and what is shown over
+/// everything. Each desktop does it in its own way; what they are asked for is the same (`docs/arquitetura/linux.md`).
+protocol ShellBackend: Sendable {
+    /// Every window and screen, at the same instant.
+    func state() async throws -> ShellState
+    /// The same, waiting here for the answer. Nil without one.
+    func stateNow() -> ShellState?
+    /// The arguments and the answer are JSON.
+    func call(_ method: String, _ arguments: Data) async throws -> Data
+    /// Without waiting for it, and after everything asked before.
+    func send(_ method: String, _ arguments: Data)
+    func callNow(_ method: String, _ arguments: Data) -> Data?
+    func picture(of screen: Int, in state: ShellState, cursor: Bool) async throws -> ShellPicture
+    /// What the person does, told to this program and no other.
+    func events(_ heard: @escaping @Sendable (String, Data) -> Void) -> SessionBus.Subscription
+    /// The desktop is back after it was away, as when the screen was locked, and knows nothing of this program.
+    func returned(_ back: @escaping @Sendable () -> Void) -> SessionBus.Subscription
+    /// Gets it ready the first time. False when the person has something to do before.
+    func prepare(_ defaults: UserDefaults) async -> Bool
+    /// Before the program ends.
+    func leave()
+}
 
-    /// Nothing to tell, which the extension answers with `null`. Read as an optional, `try?` would take it for a failure.
+/// The desktop this program runs on.
+struct DesktopShell: Sendable {
+    static let isHyprland = Hyprland.isHere(ProcessInfo.processInfo.environment)
+    private static let backend: any ShellBackend = isHyprland ? HyprlandShell.shared : GnomeExtension()
+    /// As its programs name it in `OnlyShowIn`.
+    static let name = isHyprland ? "Hyprland" : "GNOME"
+    private var backend: any ShellBackend { Self.backend }
+
+    /// Nothing to tell, which is answered with `null`. Read as an optional, `try?` would take it for a failure.
     struct None: Codable, Sendable {
         init() {}
         init(from _: Decoder) throws {}
@@ -150,27 +182,25 @@ struct GnomeShell: Sendable {
     @discardableResult
     func call<Answer: Decodable>(_ method: String, _ arguments: some Encodable & Sendable = None(),
                                  as answer: Answer.Type = None.self) async throws -> Answer {
-        let text = String(decoding: try JSONEncoder().encode(arguments), as: UTF8.self)
-        let reply = try await bus.call(Self.name, Self.path, Self.name, "Call", [.text(method), .text(text)], timeout: .seconds(4))
-        return try JSONDecoder().decode(Answer.self, from: Data((reply[0]?.text ?? "null").utf8))
+        try await JSONDecoder().decode(Answer.self, from: backend.call(method, JSONEncoder().encode(arguments)))
     }
 
     /// Without waiting for it, and after everything asked before.
     func send(_ method: String, _ arguments: some Encodable & Sendable = None()) {
         guard let data = try? JSONEncoder().encode(arguments) else { return }
-        bus.send(Self.name, Self.path, Self.name, "Call", [.text(method), .text(String(decoding: data, as: UTF8.self))])
+        backend.send(method, data)
     }
 
     /// Waiting here for the answer, for the few places that cannot wait otherwise. Nil without one.
     func callNow<Answer: Decodable>(_ method: String, _ arguments: some Encodable & Sendable = None(), as answer: Answer.Type) -> Answer? {
-        guard let data = try? JSONEncoder().encode(arguments),
-              let reply = bus.callNow(Self.name, Self.path, Self.name, "Call", [.text(method), .text(String(decoding: data, as: UTF8.self))])?[0]?.text
-        else { return nil }
-        return try? JSONDecoder().decode(Answer.self, from: Data(reply.utf8))
+        guard let data = try? JSONEncoder().encode(arguments), let reply = backend.callNow(method, data) else { return nil }
+        return try? JSONDecoder().decode(Answer.self, from: reply)
     }
 
-    /// Whether the extension is there, waiting for the answer.
-    func answersNow() -> Bool { callNow("Windows", as: ShellState.self) != nil }
+    func stateNow() -> ShellState? { backend.stateNow() }
+
+    /// Whether the desktop answers this program, waiting for it.
+    func answersNow() -> Bool { stateNow() != nil }
 
     /// "" when nothing is copied, nil when it is something else than text or nobody knows.
     func copiedText() -> String? { callNow("Copied", as: String.self) }
@@ -179,29 +209,17 @@ struct GnomeShell: Sendable {
     func copies() -> Int { callNow("Copies", as: Int.self) ?? Int(DispatchTime.now().uptimeNanoseconds) }
 
     /// None while the system asks the person something: that is only for them, and what is behind it waits.
-    func state() async throws -> ShellState { try await call("Windows", as: ShellState.self).whenFree() }
+    func state() async throws -> ShellState { try await backend.state().whenFree() }
 
-    /// Whether the extension answers this program.
-    func answers() async -> Bool { (try? await call("Windows", as: ShellState.self)) != nil }
+    func answers() async -> Bool { (try? await backend.state()) != nil }
 
-    /// The whole desktop as a PNG, written by the shell into memory: it never becomes a file.
-    func picture(cursor: Bool) async throws -> Data {
-        let file = memfd_create("versailles-screen", 1 /* closed in the programs this one starts */)
-        guard file >= 0 else { throw VersaillesError.system(operation: "capture.memory", code: errno) }
-        defer { close(file) }
-        try await bus.call(Self.name, Self.path, Self.name, "Picture", [.handle(0), .flag(cursor)], files: [file], timeout: .seconds(5))
-        let size = Int(lseek(file, 0, SEEK_END))
-        var data = Data(count: max(0, size))
-        let read = data.withUnsafeMutableBytes { pread(file, $0.baseAddress, size, 0) }
-        guard size > 0, read == size else { throw VersaillesError.system(operation: "capture.read", code: errno) }
-        return data
+    /// Of one screen, or of a larger area with it inside. It never becomes a file.
+    func picture(of screen: Int, in state: ShellState, cursor: Bool) async throws -> ShellPicture {
+        try await backend.picture(of: screen, in: state, cursor: cursor)
     }
 
-    /// What the extension tells this program and no other.
-    func events(_ heard: @escaping @Sendable (String, Data) -> Void) -> SessionBus.Subscription {
-        bus.listen(from: Self.name, interface: Self.name, member: "Event") { signal in
-            guard let kind = signal.values[0]?.text, let details = signal.values[1]?.text else { return }
-            heard(kind, Data(details.utf8))
-        }
-    }
+    func events(_ heard: @escaping @Sendable (String, Data) -> Void) -> SessionBus.Subscription { backend.events(heard) }
+    func returned(_ back: @escaping @Sendable () -> Void) -> SessionBus.Subscription { backend.returned(back) }
+    func prepare(_ defaults: UserDefaults) async -> Bool { await backend.prepare(defaults) }
+    func leave() { backend.leave() }
 }

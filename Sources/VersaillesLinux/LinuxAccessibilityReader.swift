@@ -9,7 +9,7 @@ import VersaillesPlatform
 /// The id of an element stands for its program on the bus and its path, the same for as long as it lives. Roles have the names of
 /// macOS, as on Windows: the shared code tells pages, tabs, dialogs and secret fields by them.
 public final class LinuxAccessibilityReader: AccessibilityReader, @unchecked Sendable {
-    let shell: GnomeShell
+    let shell: DesktopShell
     let bus = AccessibilityBus.shared
     private let includeConsoleHostsAsOwn: Bool
     private let lock = NSLock()
@@ -24,7 +24,7 @@ public final class LinuxAccessibilityReader: AccessibilityReader, @unchecked Sen
     public let ownProcessIDs: Set<Int32>
 
     public init(includeConsoleHostsAsOwn: Bool = true) {
-        self.shell = GnomeShell()
+        self.shell = DesktopShell()
         // Without a terminal behind it, there is none to protect.
         self.includeConsoleHostsAsOwn = includeConsoleHostsAsOwn && isatty(STDIN_FILENO) != 0
         ownProcessIDs = self.includeConsoleHostsAsOwn ? Self.ancestors(of: getpid()) : [getpid()]
@@ -33,7 +33,7 @@ public final class LinuxAccessibilityReader: AccessibilityReader, @unchecked Sen
     private static func ancestors(of process: Int32) -> Set<Int32> {
         var found: Set<Int32> = [process], current = process
         while let parent = parentProcess(of: current), parent > 1, !found.contains(parent),
-              !["systemd", "gnome-shell", "gnome-session-b", "sshd", "login"].contains(processName(parent) ?? "") {
+              !["systemd", "gnome-shell", "gnome-session-b", "Hyprland", "sshd", "login"].contains(processName(parent) ?? "") {
             found.insert(parent)
             current = parent
         }
@@ -91,7 +91,7 @@ public final class LinuxAccessibilityReader: AccessibilityReader, @unchecked Sen
             window = found
         } else {
             guard let front = state.front else {
-                return AccessibilitySnapshot(app: AppRef(bundleID: nil, name: "GNOME", pid: 0), windowTitle: nil, elements: [], capturedAt: Date())
+                return AccessibilitySnapshot(app: AppRef(bundleID: nil, name: DesktopShell.name, pid: 0), windowTitle: nil, elements: [], capturedAt: Date())
             }
             window = front
         }

@@ -233,25 +233,43 @@ cannot be read, and ChatGPT sign-in.
 
 ## Linux
 
-Ubuntu 26.04 with its GNOME desktop (GNOME Shell 50, on Wayland). Other
-desktops and versions are not supported yet; the portable targets build on any
-Linux, and the desktop part only where its libraries are.
+Two desktops, both on Wayland: Ubuntu 26.04 with its GNOME (GNOME Shell 50), and
+[Omarchy](https://omarchy.org) 4 (Arch with Hyprland 0.57 or newer). Others are not
+supported yet; the portable targets build on any Linux, and the desktop part only
+where its libraries are.
+
+### Ubuntu
 
 ```sh
-sudo apt install libglib2.0-dev libsecret-1-dev libpng-dev libturbojpeg0-dev libpulse-dev libsqlite3-dev dpkg-dev
+sudo apt install libglib2.0-dev libsecret-1-dev libpng-dev libturbojpeg0-dev libpulse-dev libsqlite3-dev libwayland-dev libxkbcommon-dev dpkg-dev
 scripts/package-linux.sh                        # a .deb in ~/.versailles-build/
 sudo apt install ~/.versailles-build/versailles_*.deb
 ```
 
-Open Versailles, then **log out and in again, once**: on Wayland only the shell
+Open Versailles, then **log out and in again, once**: there only the shell
 may see the windows, press keys and take pictures, so Versailles brings a small
 GNOME extension, which GNOME loads at login. It obeys only the programs in
 `/usr/lib/versailles`, takes no picture and presses nothing while the system
 asks for a password, and is off while the screen is locked.
 
+### Omarchy
+
+```sh
+yay -S swift-bin
+MAKEPKG_FLAGS=-s scripts/package-arch.sh        # a package in ~/.versailles-build/
+sudo pacman -U ~/.versailles-build/versailles-*.pkg.tar.zst
+```
+
+Open Versailles from the menu; there is nothing to turn on. It asks Hyprland for
+what the extension does in GNOME, with the same rules. A browser
+opened before Versailles must be closed and opened again, so that it tells what
+it shows.
+
+### On both
+
 `Ctrl+Alt+Space` opens the bar, until you record another shortcut. The pill,
-the questions and the icon by the clock are drawn by the extension and are left
-out of the pictures sent to providers. Keys go to the system keyring. Speech is
+the questions and the icon in the bar of the system are left out of the pictures
+sent to providers. Keys go to the system keyring. Speech is
 recognized on the computer, with the models of Settings › Voice. The natural
 voice of the answers, in Portuguese and English, is a download there too
 (169 MB); without it, and in other languages, eSpeak NG reads them.
@@ -261,8 +279,8 @@ Windows app, so what is in "What it shares with the Mac app" works here too.
 
 `versailles-linux` does from a terminal what is useful to diagnose: `probe`,
 `windows`, `screenshot`, `run "…"`, `open`, `say`, `listen`, `permissions`,
-`hardware` and `secrets`. For the extension to answer a build of yours, start
-the shell with `VERSAILLES_SHELL_TRUSTS=<folder of the build>/` (the last slash counts). More in
+`hardware` and `secrets`. In GNOME, for the extension to answer a build of yours,
+start the shell with `VERSAILLES_SHELL_TRUSTS=<folder of the build>/` (the last slash counts). More in
 [`docs/arquitetura/linux.md`](docs/arquitetura/linux.md) (Portuguese).
 
 ## Privacy
@@ -300,7 +318,7 @@ the shell with `VERSAILLES_SHELL_TRUSTS=<folder of the build>/` (the last slash 
 
 ## Not there yet
 
-- Linux beyond Ubuntu 26.04 with GNOME.
+- Linux beyond Ubuntu 26.04 with GNOME and Omarchy 4.
 - A TV, another device or people talking nearby can still confuse it. It only
   removes sound that comes from this Mac.
 - The MCP server (`versailles-mcp`) is only a placeholder.

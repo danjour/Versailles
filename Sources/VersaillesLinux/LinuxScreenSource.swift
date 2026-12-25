@@ -13,7 +13,7 @@ public final class LinuxScreenSource: ScreenSource, @unchecked Sendable {
         var height: Int
     }
 
-    private let shell = GnomeShell()
+    private let shell = DesktopShell()
     private let reader: LinuxAccessibilityReader
     private let lock = NSLock()
     private var activity: CaptureActivity = .idle
@@ -56,26 +56,22 @@ public final class LinuxScreenSource: ScreenSource, @unchecked Sendable {
     private func take(_ config: CaptureConfiguration) async throws -> (frame: ScreenFrame, pixels: Pixels) {
         let state = try await shell.state()
         async let hidden = reader.hiddenRects(in: state)
-        guard var whole = Self.decode(try await shell.picture(cursor: config.showsCursor)) else {
-            throw VersaillesError.system(operation: "capture.decode", code: 0)
-        }
         let asked = config.display.map { Int($0.rawValue) - 1 }
         guard let index = asked.flatMap({ state.screens.indices.contains($0) ? $0 : nil })
             ?? state.screens.firstIndex(where: \.primary) ?? state.screens.indices.first else {
             throw VersaillesError.system(operation: "capture.displays", code: 0)
         }
-        // The picture is of all the screens together, in the pixels of the finest one.
-        let screens = state.screens.map(\.rect)
-        let origin = Point(x: screens.map(\.minX).min()!, y: screens.map(\.minY).min()!)
-        let scale = Double(whole.width) / max(1, screens.map(\.maxX).max()! - origin.x)
+        var picture = try await shell.picture(of: index, in: state, cursor: config.showsCursor)
+        let origin = Point(x: picture.area.minX, y: picture.area.minY)
+        let scale = Double(picture.pixels.width) / max(1, picture.area.size.width)
         // What moved while the picture was taken, with its window or inside it, is covered where it was and where it is.
         let secrets = await hidden + reader.hiddenRects(in: try await shell.state())
         func inPixels(_ rect: Rect) -> Rect {
             Rect(x: (rect.minX - origin.x) * scale, y: (rect.minY - origin.y) * scale, width: rect.size.width * scale, height: rect.size.height * scale)
         }
-        Self.cover(secrets.map(inPixels), in: &whole)
-        let area = screens[index]
-        let pixels = Self.scaled(Self.cropped(whole, to: inPixels(area)), maxDimension: config.maxDimension)
+        Self.cover(secrets.map(inPixels), in: &picture.pixels)
+        let area = state.screens[index].rect
+        let pixels = Self.scaled(Self.cropped(picture.pixels, to: inPixels(area)), maxDimension: config.maxDimension)
         guard let (data, type) = Self.encode(pixels, config.format) else { throw VersaillesError.system(operation: "capture.encode", code: 0) }
         let id = lock.withLock { () -> UInt64 in defer { nextFrameID += 1 }; return nextFrameID }
         return (ScreenFrame(

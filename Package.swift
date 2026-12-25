@@ -124,7 +124,7 @@ targets += [
 #if os(Linux)
 // The desktop part needs the libraries of the desktop (`README.md`). A computer without them, such as the container of
 // the CI, still builds and tests everything portable.
-let hasDesktopLibraries = ["glib-2.0/gio/gio.h", "libsecret-1/libsecret/secret.h", "png.h", "turbojpeg.h", "pulse/simple.h", "sqlite3.h"].allSatisfy {
+let hasDesktopLibraries = ["glib-2.0/gio/gio.h", "libsecret-1/libsecret/secret.h", "png.h", "turbojpeg.h", "pulse/simple.h", "sqlite3.h", "wayland-client.h", "xkbcommon/xkbcommon.h"].allSatisfy {
     FileManager.default.fileExists(atPath: "/usr/include/" + $0)
 }
 // The parts of the Windows layer that say nothing of Windows but its name (`LinuxSharedNames.swift`).
@@ -148,7 +148,7 @@ if hasDesktopLibraries {
             dependencies: ["CLinux"],
             path: "Sources/CWinNative",
             sources: ["linux", "name_sound.c", "parakeet.cpp"],
-            linkerSettings: [.linkedLibrary("pulse"), .linkedLibrary("pulse-simple"), .linkedLibrary("sqlite3")]
+            linkerSettings: [.linkedLibrary("pulse"), .linkedLibrary("pulse-simple"), .linkedLibrary("sqlite3"), .linkedLibrary("wayland-client"), .linkedLibrary("xkbcommon")]
         ),
         .target(name: "VersaillesLinux", dependencies: ["VersaillesCore", "VersaillesPlatform", "VersaillesProviders", "VersaillesRuntime", "Accelerate", "CLinux", "CWinNative"], path: "Sources", exclude: notShared(with: "VersaillesLinux", also: sharedHere), sources: ["VersaillesLinux"] + shared + sharedHere),
         .executableTarget(name: "versailles-linux", dependencies: ["VersaillesCore", "VersaillesPlatform", "VersaillesProviders", "VersaillesRuntime", "VersaillesLinux"], path: "Sources/versailles-linux"),

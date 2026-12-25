@@ -74,6 +74,14 @@ final class AccessibilityBus: Sendable {
 
     private let connection = Connection()
 
+    /// Tells the programs that they are read, before anything is asked of them.
+    func open() async {
+        guard let bus = try? await connection.bus(), let event = Self.events.first else { return }
+        // From at-spi2-core 2.62 on, when a program that listened leaves, the system turns accessibility off unless another
+        // that ever listened is still there. Once is enough to be that one, and nobody has to send anything afterwards.
+        for method in ["RegisterEvent", "DeregisterEvent"] { _ = try? await registry(method, event, on: bus) }
+    }
+
     // MARK: One question
 
     func ask(_ object: Accessible, _ interface: String, _ method: String, _ arguments: [BusArgument] = [],

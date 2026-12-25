@@ -92,8 +92,8 @@ struct FieldTextTests {
 
     @Test("A command with nothing to tell is no failure")
     func nothingToTell() throws {
-        #expect((try? JSONDecoder().decode(GnomeShell.None.self, from: Data("null".utf8))) != nil)
-        #expect(String(decoding: try JSONEncoder().encode(GnomeShell.None()), as: UTF8.self) == "{}")
+        #expect((try? JSONDecoder().decode(DesktopShell.None.self, from: Data("null".utf8))) != nil)
+        #expect(String(decoding: try JSONEncoder().encode(DesktopShell.None()), as: UTF8.self) == "{}")
     }
 
     @Test func halfOfTheScreenIsSuperAndAnArrow() throws {

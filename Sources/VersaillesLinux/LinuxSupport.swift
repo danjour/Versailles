@@ -65,22 +65,10 @@ public final class SingleInstance: @unchecked Sendable {
 
 /// Ends the program without taking its libraries apart first: the voice engine may still be opening its files.
 public func leave(_ code: Int32) -> Never {
+    DesktopShell().leave()
     fflush(nil)
     _exit(code)
 }
 
-/// Adds the extension to the ones the person has on, the first time only: who turns it off later means it. GNOME finds a new
-/// extension at the next login. False while it is not there.
-public func turnOnExtension(defaults: UserDefaults = .standard) async -> Bool {
-    let shell = GnomeShell(), key = "Versailles.extensionTurnedOn"
-    // At login the two start together.
-    for _ in 0..<10 {
-        if await shell.answers() { return true }
-        try? await Task.sleep(for: .milliseconds(500))
-    }
-    if !defaults.bool(forKey: key), versailles_extension_turn_on(GnomeShell.extensionID) != 0 {
-        defaults.set(true, forKey: key)
-        defaults.synchronize()
-    }
-    return false
-}
+/// Gets the desktop ready for this program. False when the person has something to do before, which Settings › Permissions says.
+public func prepareDesktop(defaults: UserDefaults = .standard) async -> Bool { await DesktopShell().prepare(defaults) }

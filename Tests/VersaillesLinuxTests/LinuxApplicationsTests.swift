@@ -33,6 +33,16 @@ struct LinuxApplicationsTests {
         #expect(entry.isShown)
     }
 
+    @Test("A program that starts on the bus is started by what waits for it")
+    func launching() throws {
+        func entry(_ more: String) throws -> DesktopEntry {
+            try #require(DesktopEntry(id: "org.example.Pages.desktop", path: "/x/p.desktop", contents: "[Desktop Entry]\nType=Application\nName=P\n" + more))
+        }
+        #expect(try entry("DBusActivatable=true").launching() == ["gapplication", "launch", "org.example.Pages"])
+        #expect(try entry("DBusActivatable=true").launching("/a b") == ["gapplication", "launch", "org.example.Pages", "/a b"])
+        #expect(try entry("DBusActivatable=false").launching("https://example.com") == ["gio", "launch", "/x/p.desktop", "https://example.com"])
+    }
+
     @Test("Control-N of a program that is not for documents or messages makes no note")
     func newItems() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("versailles-items-\(UUID().uuidString)")
@@ -58,7 +68,7 @@ struct LinuxApplicationsTests {
         ("Type=Application\nName=A\nNotShowIn=GNOME;", false), ("Type=Application\nName=A\nOnlyShowIn=Unity;GNOME;", true),
     ] as [(String, Bool?)])
     func shown(contents: String, expected: Bool?) {
-        #expect(DesktopEntry(id: "a.desktop", path: "/x", contents: "[Desktop Entry]\n" + contents)?.isShown == expected)
+        #expect(DesktopEntry(id: "a.desktop", path: "/x", contents: "[Desktop Entry]\n" + contents, desktop: "GNOME")?.isShown == expected)
     }
 
     @Test("The person's own file takes the place of the system's, and folders inside count in the name")

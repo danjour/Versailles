@@ -24,7 +24,7 @@ public enum WindowsTextInsertionPolicy: Sendable {
 
     static func isCalculator(_ bundleID: String?) -> Bool {
         guard let id = bundleID?.lowercased() else { return false }
-        return ["alculator", "kcalc", "qalculate"].contains { id.contains($0) }
+        return ["alculator", "kcalc", "qalculate", "omacalc"].contains { id.contains($0) }
     }
 }
 

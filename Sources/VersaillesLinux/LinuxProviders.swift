@@ -47,13 +47,14 @@ public struct LinuxSecretStore: SecretStore {
     }
 }
 
-/// The only thing the person allows here is the extension, which comes with the app and is on after the next login.
+/// The only thing the person allows here is the extension of GNOME, which comes with the app and is on after the next login.
+/// Hyprland asks for nothing.
 public struct LinuxPermissionsProvider: PermissionsProvider {
     public init() {}
 
     public func status(_ permission: Permission) async -> PermissionStatus {
         switch permission {
-        case .accessibility, .screenRecording, .inputMonitoring: await GnomeShell().answers() ? .granted : .denied
+        case .accessibility, .screenRecording, .inputMonitoring: await DesktopShell().answers() ? .granted : .denied
         case .speechRecognition: .granted
         case .microphone: versailles_win_has_microphone() != 0 ? .granted : .unknown
         }
@@ -64,7 +65,12 @@ public struct LinuxPermissionsProvider: PermissionsProvider {
     private struct Program: Encodable, Sendable { var app: String }
 
     public func openSystemSettings(for permission: Permission) async {
-        _ = try? await GnomeShell().call("Open", Program(app: permission == .microphone ? "gnome-sound-panel.desktop" : "org.gnome.Settings.desktop"))
+        // Omarchy has a panel for the sound, and no window with the settings of everything.
+        if DesktopShell.isHyprland {
+            if permission == .microphone { _ = try? await DesktopShell().call("SoundSettings") }
+            return
+        }
+        _ = try? await DesktopShell().call("Open", Program(app: permission == .microphone ? "gnome-sound-panel.desktop" : "org.gnome.Settings.desktop"))
     }
 }
 

@@ -30,8 +30,10 @@ public struct PlannerPromptConfiguration: Hashable, Sendable {
     public var searchSites: [SearchSite]
     /// The model is told that this is Windows, and is shown its shortcuts instead of the Mac's.
     public var isWindows: Bool
-    /// The same for Linux with the GNOME desktop.
+    /// The same for Linux.
     public var isLinux: Bool
+    /// The desktop the model is told of there. The keys it is shown do the same on all of them.
+    public var linuxDesktop = "GNOME"
     /// The commands are given with Ctrl, not with the key of the Mac.
     var usesControl: Bool { isWindows || isLinux }
 
@@ -403,11 +405,13 @@ public struct PlannerPromptBuilder: Sendable {
         - There is no Windows key here, and ctrl does not replace it. Three keys do its work: press print-screen saves a picture of the whole screen in Pictures, press show-desktop shows the desktop, press start-menu opens the Start menu. To start an app write open "NAME" (files: open "explorer"; Windows settings: open "Settings"). To lock the computer or open the Run window, write only this one line, with the reason in the user's language: cannot "REASON"
         """
 
-    private static let linuxRule = """
+    private static func linuxRule(_ desktop: String) -> String {
+        """
 
-        - This computer runs Linux with the GNOME desktop, not macOS: use its shortcuts. home and end go to the ends of a line, ctrl+home and ctrl+end to those of a text; f2 renames, f11 is full screen, ctrl+fn+f maximizes the window, ctrl+fn+left and ctrl+fn+right put it on half of the screen, alt+f4 closes it. The key delete is Backspace and forward-delete is Del.
+        - This computer runs Linux with the \(desktop) desktop, not macOS: use its shortcuts. home and end go to the ends of a line, ctrl+home and ctrl+end to those of a text; f2 renames, f11 is full screen, ctrl+fn+f maximizes the window, ctrl+fn+left and ctrl+fn+right put it on half of the screen, alt+f4 closes it. The key delete is Backspace and forward-delete is Del.
         - There is no Super key here, and ctrl does not replace it. Three keys do its work: press print-screen saves a picture of the whole screen in Pictures, press show-desktop shows the desktop, press start-menu opens the overview, where programs are searched for. To start an app write open "NAME" (files: open "Files"; system settings: open "Settings"). To lock the computer or run a command, write only this one line, with the reason in the user's language: cannot "REASON"
         """
+    }
 
     private static let closingLine = "Write the streaming plan lines now."
 
@@ -483,7 +487,7 @@ public struct PlannerPromptBuilder: Sendable {
         - Target listed elements. If not listed: a key shortcut, or X,Y in attached-image pixels (never without an image, never from <history>).
         - Arithmetic in a calculator: type the whole sum ending in = (type "47*12="), never a click or a line per key.
         - Do not use ask for safety confirmation; the runtime safety gate handles approval.
-        - Ask in the user's language.\(configuration.isWindows ? Self.windowsRule : configuration.isLinux ? Self.linuxRule : "")\(taskHints)
+        - Ask in the user's language.\(configuration.isWindows ? Self.windowsRule : configuration.isLinux ? Self.linuxRule(configuration.linuxDesktop) : "")\(taskHints)
 
         CANONICAL ACTION GRAMMAR:
         click TARGET [left|right|middle] [x2] (x2 = double click, opens a file or folder)

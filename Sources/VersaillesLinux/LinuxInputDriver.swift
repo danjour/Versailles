@@ -3,9 +3,9 @@ import VersaillesCore
 import VersaillesPlatform
 import VersaillesRuntime
 
-/// Moves the mouse and types through the shell: on Wayland no other program may.
+/// Moves the mouse and types through the desktop: on Wayland no other program may.
 public final class LinuxInputDriver: InputDriver, @unchecked Sendable {
-    private let shell = GnomeShell()
+    private let shell = DesktopShell()
     /// Runs before a volume key: the volume may be lowered while the person speaks.
     private let beforeVolumeKey: @Sendable () async -> Void
 
@@ -44,14 +44,14 @@ public final class LinuxInputDriver: InputDriver, @unchecked Sendable {
     private nonisolated(unsafe) static var watching = Watching()
 
     private static func watch(_ change: (inout Watching) -> Void) {
-        watchingLock.withLock { if let on = watching.change(change) { GnomeShell().send("Watch", Watch(on: on)) } }
+        watchingLock.withLock { if let on = watching.change(change) { DesktopShell().send("Watch", Watch(on: on)) } }
     }
 
     public static func setWorking(_ isWorking: Bool) { watch { $0.isWorking = isWorking } }
 
     /// To an extension that was away and knows nothing of it.
     static func watchAgain() {
-        watchingLock.withLock { if watching.isOn { GnomeShell().send("Watch", Watch(on: true)) } }
+        watchingLock.withLock { if watching.isOn { DesktopShell().send("Watch", Watch(on: true)) } }
     }
 
     private struct Place: Decodable { var x: Double, y: Double }
@@ -118,7 +118,7 @@ public final class LinuxInputDriver: InputDriver, @unchecked Sendable {
             try await shell.call("Scroll", mouse)
         case let .press(combo):
             if combo.key.hasPrefix("volume-") { await beforeVolumeKey() }
-            try await shell.call("Keys", Keys(symbols: Self.symbols(for: combo)))
+            try await Self.press(combo, through: shell)
         case let .typeText(text):
             let front = text.hasSuffix("=") ? try await shell.state().front?.appRef.bundleID : nil
             let (words, solves) = Self.sum(text, in: front)
@@ -173,6 +173,24 @@ public final class LinuxInputDriver: InputDriver, @unchecked Sendable {
         }
     }
 
+    /// What a chord does to the window in front or to the whole desktop, by name. Hyprland gives these no keys that are the same
+    /// for everybody, and is asked for the thing itself.
+    static func windowAction(for combo: KeyCombo) -> String? {
+        let chord = chord(for: combo)
+        if chord == ("f4", [.option]) { return "close" }
+        return ["show-desktop", "minimize", "maximize", "half-left", "half-right", "start-menu", "print-screen"].contains(chord.key) ? chord.key : nil
+    }
+
+    private struct Action: Encodable, Sendable { var action: String }
+
+    static func press(_ combo: KeyCombo, through shell: DesktopShell) async throws {
+        if DesktopShell.isHyprland, let action = windowAction(for: combo) {
+            try await shell.call("Window", Action(action: action))
+        } else {
+            try await shell.call("Keys", Keys(symbols: symbols(for: combo)))
+        }
+    }
+
     /// The symbols of X11, in the order they are pressed.
     static func symbols(for combo: KeyCombo) throws -> [UInt32] {
         let chord = chord(for: combo)
@@ -219,7 +237,7 @@ public final class LinuxInputDriver: InputDriver, @unchecked Sendable {
 /// What the Window menu does on the Mac for the window in front: the shell does it here, for any program. As keys, F11 is a
 /// switch that could enter instead of leaving, and Esc takes few programs out of full screen.
 struct LinuxWindowCommand: MenuCommandPressing {
-    private let shell = GnomeShell()
+    private let shell = DesktopShell()
     private struct FullScreen: Encodable, Sendable { var id: UInt64, on: Bool, byKey: Bool }
 
     func pressMenuItem(titledAnyOf titles: [String], in app: AppRef, timeout: Duration) async -> MenuCommandOutcome {
@@ -240,8 +258,7 @@ struct LinuxWindowCommand: MenuCommandPressing {
     ) async -> MenuCommandOutcome {
         guard let side = ["Left", "Right"].first(where: titles.contains)?.lowercased(),
               let window = try? await shell.state().front, window.pid == app.pid,
-              let symbols = try? LinuxInputDriver.symbols(for: KeyCombo(key: side, modifiers: [.control, .function])),
-              (try? await shell.call("Keys", LinuxInputDriver.Keys(symbols: symbols))) != nil else { return .notPressed }
+              (try? await LinuxInputDriver.press(KeyCombo(key: side, modifiers: [.control, .function]), through: shell)) != nil else { return .notPressed }
         return .pressed
     }
 }

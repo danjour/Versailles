@@ -1,0 +1,60 @@
+# Maintainer: The Versailles Authors <noreply@github.com>
+# Versailles for Hyprland, as Omarchy has it. `scripts/package-arch.sh` builds it from this repository.
+
+pkgname=versailles
+pkgver=0.0.0
+pkgrel=1
+pkgdesc='Voice assistant that reads the screen and acts on it'
+arch=('x86_64' 'aarch64')
+url='https://github.com/graseeel/Versailles'
+license=('Apache-2.0')
+depends=(
+  # The first one with everything that is asked of it, with its configuration in Lua.
+  'hyprland>=0.57'
+  # The pill, the questions and Settings.
+  'gjs'
+  'gtk4'
+  'gtk4-layer-shell'
+  'libadwaita'
+  'gsettings-desktop-schemas'
+  'hicolor-icon-theme'
+  # What the programs show, to who reads it.
+  'at-spi2-core'
+  'espeak-ng'
+  'gcc-libs'
+  'glib2'
+  'glibc'
+  'libjpeg-turbo'
+  'libpng'
+  'libpulse'
+  'libsecret'
+  'libxkbcommon'
+  'sqlite'
+  'wayland'
+  # The models of the voice, when the person asks for them.
+  'bzip2'
+  'ca-certificates'
+  'curl'
+  'tar'
+  'unzip'
+)
+makedepends=('swift-bin>=6.4')
+optdepends=(
+  'gnome-keyring: keeps the keys of the providers (Omarchy has it)'
+  'org.freedesktop.secrets: any other keyring that does'
+)
+options=('!debug' '!strip' '!lto')
+source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
+sha256sums=('SKIP')
+
+build() {
+  cd "Versailles-$pkgver"
+  VERSAILLES_SCRATCH="$srcdir/swift" scripts/stage-linux.sh hyprland "$srcdir/stage" "$pkgver"
+}
+
+package() {
+  cp -a "$srcdir/stage/." "$pkgdir/"
+  cd "Versailles-$pkgver"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm644 NOTICE "$pkgdir/usr/share/licenses/$pkgname/NOTICE"
+}

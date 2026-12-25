@@ -21,8 +21,9 @@ extension WindowsSettings {
         ].reduce(text) { $0.replacingOccurrences(of: $1.0, with: $1.1) }
     }
 
-    /// Nothing here is allowed one by one: the extension is on or it is not.
-    func linuxPermissionsPage(_ microphone: PermissionStatus, test: [SettingsLine] = [], reads: Bool = GnomeShell().answersNow()) -> [SettingsLine] {
+    /// Nothing here is allowed one by one: the desktop answers or it does not.
+    func linuxPermissionsPage(_ microphone: PermissionStatus, test: [SettingsLine] = [], reads: Bool = DesktopShell().answersNow(),
+                              isHyprland: Bool = DesktopShell.isHyprland) -> [SettingsLine] {
         let allowed = SettingsLine.status(.ok, text("Liberado", "Allowed"))
         return [
             .page(.permissions, title: text("Permissões", "Permissions")),
@@ -32,10 +33,13 @@ extension WindowsSettings {
             .button("permission.microphone", text("Abrir no sistema", "Open in the system")),
         ] + test + [
             .row(text("Ler a tela, clicar e digitar", "Read the screen, click and type"),
-                 text("Pela extensão do GNOME que vem com o Versailles.", "Through the GNOME extension that comes with Versailles.")),
+                 isHyprland ? text("Direto pelo Hyprland, sem nada para instalar.", "Directly through Hyprland, with nothing to install.")
+                     : text("Pela extensão do GNOME que vem com o Versailles.", "Through the GNOME extension that comes with Versailles.")),
             reads ? allowed : .status(.bad, text("Desligada", "Off")),
         ] + (reads ? [] : [
-            .note(text("Saia da sua conta e entre de novo para o GNOME ligar a extensão. Se continuar desligada, ligue-a no app Extensões.",
+            .note(isHyprland ? text("O Versailles precisa do Hyprland 0.57 ou mais novo, com a configuração em Lua, como a do Omarchy.",
+                                    "Versailles needs Hyprland 0.57 or newer, with its configuration in Lua, as Omarchy has it.")
+                : text("Saia da sua conta e entre de novo para o GNOME ligar a extensão. Se continuar desligada, ligue-a no app Extensões.",
                        "Log out and in again for GNOME to turn the extension on. If it stays off, turn it on in the Extensions app.")),
         ])
     }

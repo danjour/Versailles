@@ -1,4 +1,4 @@
-// VersaillesLinuxApp - Versailles on the GNOME desktop: the pill, the bar, the icon by the clock and Settings, over the session of
+// VersaillesLinuxApp - Versailles on the desktop of Linux: the pill, the bar, the icon by the clock and Settings, over the session of
 // `WindowsSessionAssembly`. A second launch only makes the first one show its Settings, as on the Mac.
 import Dispatch
 import Foundation
@@ -67,7 +67,7 @@ ending.resume()
 Task {
     await settings.start()
     await assembly.start()
-    let isReady = await turnOnExtension()
+    let isReady = await prepareDesktop()
     // Nothing listens before there is where to show it.
     if isReady { await assembly.personReturned() }
     if await !assembly.hasEnabledProviders() { settings.open(welcome: true) } else if !isReady { settings.open() }

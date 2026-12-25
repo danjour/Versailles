@@ -25,6 +25,8 @@ public enum KnownApplications {
         "terminator", "guake", "xfce4-terminal", "xfce4-terminal-emulator", "lxterminal", "qterminal", "rxvt", "urxvt",
         "tabby", "rio", "cool-retro-term", "gnome-terminal", "gnome-terminal-server", "ptyxis", "kgx", "konsole", "tilix",
         "io.elementary.terminal", "deepin-terminal", "mate-terminal",
+        // Omarchy: what opens the terminal the person chose, and what runs commands inside of one.
+        "omarchy-terminal", "omarchy-agent", "omarchy-launch-editor", "herdr",
     ]
 
     /// Display or process names of the same terminals, for an app not resolved to a bundle identifier.
@@ -32,7 +34,7 @@ public enum KnownApplications {
     /// reports those as app names, e.g. "powershell", "WindowsTerminal").
     public static let terminalNames: Set<String> = [
         "terminal", "iterm2", "iterm", "warp", "alacritty", "kitty", "wezterm", "hyper", "ghostty",
-        "windowsterminal", "windowsterminalpreview", "powershell", "pwsh", "cmd", "conhost", "openconsole",
+        "foot", "footclient", "wezterm-gui", "windowsterminal", "windowsterminalpreview", "powershell", "pwsh", "cmd", "conhost", "openconsole",
         "wt", "wsl", "bash", "mintty",
         // The Start menu and its search run what is typed in them.
         "searchhost", "searchapp", "startmenuexperiencehost",
@@ -147,12 +149,12 @@ public enum KnownApplications {
         "chromium_chromium", "microsoft-edge", "microsoft-edge-beta", "microsoft-edge-dev", "com.microsoft.edge", "brave_brave",
         "vivaldi-stable", "vivaldi-snapshot", "opera", "opera_opera", "com.opera.opera", "org.gnome.epiphany", "librewolf",
         "io.gitlab.librewolf-community", "org.kde.falkon", "org.kde.konqueror", "net.waterfox.waterfox", "waterfox", "zen",
-        "one.ablaze.floorp", "io.github.ungoogled_software.ungoogled_chromium", "midori", "thorium",
+        "brave-origin", "helium", "one.ablaze.floorp", "io.github.ungoogled_software.ungoogled_chromium", "midori", "thorium",
     ]
 
     /// The file managers of Linux, by the names of their desktop files.
     public static let fileManagerDesktopNames: Set<String> = [
-        "org.gnome.nautilus", "org.kde.dolphin", "nemo", "thunar", "pcmanfm", "pcmanfm-qt", "io.elementary.files", "caja",
+        "org.gnome.nautilus", "org.kde.dolphin", "nemo", "thunar", "pcmanfm", "pcmanfm-qt", "io.elementary.files", "caja", "folio",
     ]
 
     /// The system's file manager: the Finder, the Explorer of Windows, or the one of the Linux desktop. It never quits.

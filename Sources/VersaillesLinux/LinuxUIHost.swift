@@ -11,7 +11,7 @@ import VersaillesRuntime
 /// in the order it was asked.
 public final class LinuxUIHost: @unchecked Sendable {
     private let lock = NSLock()
-    private let shell = GnomeShell()
+    private let shell = DesktopShell()
     private let shown: Attached
     private var subscriptions: [SessionBus.Subscription] = []
     private var shortcut: Keys?, theme = PillTheme.liquidGlass
@@ -36,12 +36,9 @@ public final class LinuxUIHost: @unchecked Sendable {
         shown = Attached(portuguese: appText("pt", "en", preferredLanguages: languages) == "pt", icon: enableShell)
         subscriptions = [
             shell.events { [weak self] kind, details in self?.heard(kind, details) },
-            // The extension leaves when the screen locks and comes back after: it knows nothing of us then.
-            SessionBus.session.listen(from: "org.freedesktop.DBus", interface: "org.freedesktop.DBus", member: "NameOwnerChanged") { [weak self] signal in
-                if signal.values[0]?.text == GnomeShell.name, signal.values[2]?.text?.isEmpty == false {
-                    self?.attach()
-                    self?.act(.personReturned)
-                }
+            shell.returned { [weak self] in
+                self?.attach()
+                self?.act(.personReturned)
             },
         ]
         attach()
@@ -179,40 +176,22 @@ final class LinuxSettingsWindow: @unchecked Sendable {
         var open: String?, section: String?, update: String?, ask: Question?
     }
 
-    private let program = Process()
-    private let input = Pipe(), output = Pipe()
     private let lock = NSLock()
-    private let changed: @Sendable (String) -> Void
-    private var heard = Data()
+    private var script: LinuxScript?
     private var question: CheckedContinuation<Bool, Never>?
-
-    /// Beside the program, or where whoever builds it says.
-    private static var script: String {
-        if let folder = ProcessInfo.processInfo.environment["VERSAILLES_RESOURCES"] { return folder + "/settings.js" }
-        return (processExecutablePath(pid: getpid()) ?? "").split(separator: "/").dropLast().reduce("") { $0 + "/" + $1 } + "/settings.js"
-    }
 
     /// Nil when it did not start. `changed`: one thing done in the window, `"id\tvalue"`.
     init?(changed: @escaping @Sendable (String) -> Void) {
-        self.changed = changed
-        program.executableURL = URL(fileURLWithPath: "/usr/bin/gjs")
-        program.arguments = ["-m", Self.script]
-        (program.standardInput, program.standardOutput) = (input, output)
-        output.fileHandleForReading.readabilityHandler = { [weak self] in self?.read($0.availableData) }
-        program.terminationHandler = { [weak self] _ in self?.answer(false) }
-        do { try program.run() } catch {
-            WindowsTrace.log("settings: the window did not open")
-            return nil
-        }
+        script = LinuxScript("settings.js", heard: { [weak self] line in
+            guard let text = try? JSONDecoder().decode(String.self, from: line) else { return }
+            if text.hasPrefix("ask\t") { self?.answer(text == "ask\tyes") } else { changed(text) }
+        }, ended: { [weak self] in self?.answer(false) })
+        if script == nil { return nil }
     }
 
-    var isOpen: Bool { program.isRunning }
+    var isOpen: Bool { script?.isRunning == true }
 
-    func tell(_ message: Message) {
-        guard var line = try? JSONEncoder().encode(message) else { return }
-        line.append(0x0A)
-        try? input.fileHandleForWriting.write(contentsOf: line)
-    }
+    func tell(_ message: Message) { if let line = try? JSONEncoder().encode(message) { script?.tell(line) } }
 
     func ask(_ title: String, _ body: String, yes: String) async -> Bool {
         answer(false)
@@ -227,19 +206,5 @@ final class LinuxSettingsWindow: @unchecked Sendable {
         lock.withLock { defer { question = nil }; return question }?.resume(returning: yes)
     }
 
-    private func read(_ data: Data) {
-        guard !data.isEmpty else { return output.fileHandleForReading.readabilityHandler = nil }
-        let lines = lock.withLock { () -> [Data] in
-            heard += data
-            let lines = heard.split(separator: 0x0A, omittingEmptySubsequences: false)
-            heard = Data(lines.last ?? Data())
-            return lines.dropLast().map { Data($0) }
-        }
-        for line in lines {
-            guard let text = try? JSONDecoder().decode(String.self, from: line) else { continue }
-            if text.hasPrefix("ask\t") { answer(text == "ask\tyes") } else { changed(text) }
-        }
-    }
-
-    func close() { try? input.fileHandleForWriting.close() }
+    func close() { script?.close() }
 }

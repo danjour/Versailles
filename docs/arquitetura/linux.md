@@ -1,14 +1,18 @@
 # Versailles no Linux
 
-Só Ubuntu 26.04 com o GNOME dele (GNOME Shell 50, Wayland). O app é o mesmo núcleo do Mac e do Windows com outro adaptador.
+Dois ambientes: Ubuntu 26.04 com o GNOME dele (GNOME Shell 50) e Omarchy 4 (Arch, Hyprland 0.57 ou mais novo, Quickshell). Os dois em Wayland. O app é o mesmo núcleo do Mac e do Windows com outro adaptador.
 
-## As três partes
+## As partes
 
 | Parte | Onde | O que faz |
 |---|---|---|
 | App em Swift | `Sources/VersaillesLinux`, `Sources/VersaillesLinuxApp` | Tudo o que decide: sessão, trava de segurança, voz, Ajustes |
-| Extensão do GNOME | `Resources/linux/versailles@versailles.dev` | O que o Wayland só deixa ao shell: janelas, mouse, teclas, foto da tela, atalho, pílula, barra e perguntas |
 | Janela de Ajustes | `Resources/linux/settings.js` | Desenha as páginas que o app descreve. É outro processo, só enquanto está aberta |
+| No GNOME, a extensão | `Resources/linux/versailles@versailles.dev` | O que o Wayland só deixa ao shell: janelas, mouse, teclas, foto da tela, atalho, pílula, barra e perguntas |
+| No Hyprland, o próprio app | `HyprlandShell.swift`, `Hyprland.swift`, `CWinNative/linux/hyprland.c` | O mesmo, pelo socket do Hyprland e pelos protocolos Wayland que ele abre a qualquer programa |
+| No Hyprland, o que aparece | `Resources/linux/overlay.js` | Pílula, perguntas, resposta, barra, marcas e ícone da bandeja. Outro processo, que só desenha e conta o que a pessoa fez |
+
+`DesktopShell` é o que o resto do app chama. Ele escolhe o ambiente uma vez, por `HYPRLAND_INSTANCE_SIGNATURE`, e fala com um `ShellBackend`: `GnomeExtension` ou `HyprlandShell`. Os métodos e os argumentos são os mesmos nos dois.
 
 A leitura da tela é por AT-SPI, o barramento dos leitores de tela, falado direto pelo D-Bus (`AccessibilityBus`).
 
@@ -18,7 +22,9 @@ A leitura da tela é por AT-SPI, o barramento dos leitores de tela, falado diret
 
 ## Segurança
 
-- A extensão só atende programas de `/usr/lib/versailles`, conferidos pelo processo de quem chama (`/proc/<pid>/exe`). Limite conhecido: um programa da mesma pessoa que injete código nesse processo passa por ele.
+Vale nos dois ambientes, salvo onde se diz o nome de um. O que é só do Hyprland está na seção dele.
+
+- No GNOME, a extensão só atende programas de `/usr/lib/versailles`, conferidos pelo processo de quem chama (`/proc/<pid>/exe`). Limite conhecido: um programa da mesma pessoa que injete código nesse processo passa por ele.
 - O que se faz na barra e nas perguntas é dito só ao app, nunca a todo o barramento.
 - Um clique do próprio agente nunca responde a uma pergunta: a extensão ignora nos botões dela o que ela mesma injetou, e o mouse do agente passa por baixo da pílula.
 - Nada é clicado, digitado ou fotografado enquanto o sistema pede uma senha. Isso vale também para o que passa por fora da extensão, pelo AT-SPI: `ShellState.whenFree` recusa antes.
@@ -28,6 +34,54 @@ A leitura da tela é por AT-SPI, o barramento dos leitores de tela, falado diret
 - O Chrome conta as posições a partir da sombra da janela; a maioria, da borda. `ShellWindow.place` descobre pelo tamanho que o programa informa. Sem isso, a tarja das senhas e os cliques saem deslocados quando a janela não está maximizada.
 - O GTK 4 esquece o recheio das caixas em volta quando diz onde um elemento está. A tarja vai do lugar informado até o verdadeiro, calculado pela sobra de cada caixa (`AccessibilityBus.cover`); às vezes cobre mais que o campo. Limite conhecido: recheio bem maior de um lado que do outro. O contorno do que vai ser clicado usa o lugar informado: numa lista do gerenciador de arquivos fica até uns 30 pontos acima e à esquerda. O `GetAccessibleAtPoint` do GTK faz a mesma conta e não serve de prova.
 - Com a tela bloqueada a extensão sai, o app fecha o microfone, desiste da pergunta que esperava resposta e esquece a conversa. Os dois se encontram de novo no desbloqueio.
+
+## Hyprland e Omarchy
+
+**Por que não há um serviço no barramento.** No GNOME, `dev.versailles.Shell` existe porque só a extensão pode agir. O Hyprland deixa o próprio app agir, e um serviço seria uma porta a mais: outro programa poderia tomar o nome antes e responder “sim” às perguntas. Aqui o app fala direto com o Hyprland, e com o processo que desenha só por dois pipes, que ninguém mais alcança.
+
+| O quê | Como |
+|---|---|
+| Janelas, telas, foco, tela cheia, abrir e fechar | Socket do `hyprctl`. Tudo o que descreve a tela vem numa pergunta só (`Hyprland.everything`), do mesmo instante. As ordens são em Lua (`hl.dsp`) |
+| Foto | `ext-image-copy-capture`, só da tela pedida, sem virar arquivo. O `wlr-screencopy` do Hyprland guarda o tamanho antigo quando a tela gira |
+| Mouse | `zwlr_virtual_pointer_v1` |
+| Teclas e texto | `zwp_virtual_keyboard_v1`, com um teclado igual ao da pessoa. As letras que ele não tem (`€`, `ç` num teclado americano) vão por um segundo teclado, feito na hora |
+| Copiar | `ext-data-control-v1` |
+| Atalho | Um bind posto na configuração enquanto o app roda, que chama `hyprland-global-shortcuts-v1`. Ao recarregar a configuração, ele é posto de novo. Se as teclas já são de outro, vale o próximo atalho de fábrica |
+| Bloqueio | `hyprland-lock-notify-v1` |
+| Interface | Superfícies do `wlr-layer-shell`, com GTK 4 e `gtk4-layer-shell` |
+
+**Textos longos.** O Hyprland guarda o que um programa ainda não leu e, ao passar de 1 MB (umas 10 mil letras), fecha o programa, com o que a pessoa tinha nele. Por isso só vai mais texto quando a fila do programa, que o kernel conta, está quase vazia.
+
+**Quem apertou.** Durante um pedido, um trecho de Lua avisa que houve uma tecla, um clique ou o Esc, sem dizer qual, e só a este processo. O Hyprland responde em ordem: o que o app aperta é avisado antes do fim da própria chamada, e por isso é descontado sem depender de relógio nem do nome do aparelho. Parado, nada escuta.
+
+**Um clique do agente não responde a uma pergunta.** São três travas:
+
+1. Antes de usar o mouse, o app pede ao overlay que deixe tudo passar, e só segue com a resposta. Sem ela, não clica.
+2. O mouse chega ao lugar por um passo ao lado. O Hyprland só olha de novo o que está embaixo quando o mouse se move: com ele já parado sobre “Confirmar”, um clique no mesmo ponto aprovava a pergunta, mesmo com a passagem aberta.
+3. Os botões não contam nenhum clique até o app soltar o mouse.
+
+O overlay também fica fora do barramento de acessibilidade, por onde o app lê e aperta.
+
+**A foto sem a pílula.** O overlay some antes da foto e volta depois, o que pisca por alguns quadros. Ele desenha sem a placa de vídeo (`GSK_RENDERER=cairo`), senão a troca chegaria à tela depois da resposta. E some com a menor opacidade que o GTK guarda, não com zero: sem nada para desenhar, o GTK pula o quadro e a pílula ficaria na foto.
+
+**Senha do sistema.** Nada é feito com a tela bloqueada, com o `polkit` do Omarchy aberto ou com a janela de um pedido de senha (chaveiro, `pinentry`, outros agentes do `polkit`). Com um menu ou outra superfície segurando o teclado, nada é clicado nem digitado.
+
+**O que muda para a pessoa.**
+
+- Minimizar leva a janela para onde o dock do Omarchy a guarda (`special:minimized`), e abrir o programa a traz de volta.
+- “Metade da tela” move a janela no mosaico; flutuando, ela fica com metade da tela.
+- “Mostrar a área de trabalho” vai para um espaço vazio.
+- Uma linha nova num texto digitado vai com Shift+Enter, para não enviar uma mensagem pela metade. Num terminal vai Enter.
+- O tema “do sistema” usa as cores do tema atual do Omarchy.
+- “Abrir no sistema”, no microfone, abre o painel de som do Omarchy.
+
+**Quem é a janela.** O Hyprland só dá a classe. `DesktopEntries.entry(ofWindow:)` acha o programa pelo `StartupWMClass` ou pelo nome do arquivo. Um programa de terminal aberto com nome próprio (`org.omarchy.btop`) é um terminal para a trava, pelo processo; um site aberto como app sem arquivo é o navegador dele.
+
+**Navegadores.** Eles montam a árvore da página quando a acessibilidade já está ligada ao abrirem. O app a liga ao começar e a mantém ligada enquanto está aberto: a partir do `at-spi2-core` 2.62, o sistema a desliga quando sai o último programa que já escutou. Um navegador aberto com ela desligada precisa ser fechado e aberto de novo.
+
+### Testar sem uma tela
+
+O Hyprland 0.57 roda sem tela com um dispositivo DRM que aceite alocar memória, e `hyprctl output create headless` cria a tela. Sem nenhum teclado no computador, a primeira tecla se perde: mantenha um teclado virtual aberto. `VERSAILLES_RESOURCES=Resources/linux` diz ao app onde estão o `settings.js` e o `overlay.js`.
 
 ## O que cada programa conta de um jeito
 
@@ -59,7 +113,7 @@ A leitura da tela é por AT-SPI, o barramento dos leitores de tela, falado diret
 
 Nome `dev.versailles.Shell`, objeto `/dev/versailles/Shell`. `Call(método, argumentos em JSON)` devolve JSON; `Picture(arquivo, cursor)` escreve um PNG no arquivo recebido; o sinal `Event(tipo, detalhes em JSON)` vai só para quem chamou `Watch` ou `Attach`. Os métodos estão em `METHODS`, no `extension.js`.
 
-## Testar sem uma tela
+## Testar o GNOME sem uma tela
 
 ```sh
 gnome-shell --headless --wayland-display versailles-0 --virtual-monitor 1600x900
@@ -77,4 +131,8 @@ Um teste do `VersaillesRuntimeTests` que grava um ajuste e o lê em seguida pode
   - na conversa aberta, mandar ao modelo as palavras que podem ser para ele (`mayGoOn`). Aqui elas são ignoradas;
   - vários provedores em ordem, com o seguinte no lugar de um que falha, e a entrada com a conta do ChatGPT;
   - nos Ajustes: “Usar só o modo local”, o teste de chamar pelo nome, “Reduzir ruído”, atualizações e “Relatar um problema”. Os dois últimos dependem de uma versão publicada.
+- No Hyprland:
+  - provar numa máquina com Omarchy de verdade. Tudo foi medido no Hyprland 0.57.2 do Arch, sem tela e sem placa de vídeo, com as partes do Omarchy que importam imitadas;
+  - configuração no formato antigo (`hyprland.conf`), que o 0.57 deixou de aceitar pelo socket;
+  - com `ecosystem:enforce_permissions` ligado, o Hyprland pergunta antes da primeira foto.
 - Outras versões do GNOME, KDE e outras distribuições.

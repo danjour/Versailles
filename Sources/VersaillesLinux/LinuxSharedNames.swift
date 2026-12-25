@@ -42,7 +42,7 @@ public struct LinuxFrontApplicationWaiter: FrontApplicationWaiting {
     public init() {}
 
     public func waitUntilFront(_ app: AppRef, timeout: Duration) async -> Bool {
-        let shell = GnomeShell(), deadline = ContinuousClock.now.advanced(by: timeout)
+        let shell = DesktopShell(), deadline = ContinuousClock.now.advanced(by: timeout)
         while true {
             // A program that took long to open was told without its process.
             if let front = (try? await shell.state())?.front,
@@ -56,7 +56,7 @@ public struct LinuxFrontApplicationWaiter: FrontApplicationWaiting {
 // MARK: - Safety gate
 
 extension SessionGateEnrichment {
-    public static func generalPasteboardText() -> String? { GnomeShell().copiedText() }
+    public static func generalPasteboardText() -> String? { DesktopShell().copiedText() }
 }
 
 extension ApplicationDeclaration {

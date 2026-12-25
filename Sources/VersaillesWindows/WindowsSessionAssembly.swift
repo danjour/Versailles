@@ -634,7 +634,7 @@ public final class WindowsSessionAssembly: @unchecked Sendable {
         #if os(Linux)
         dependencies.newItemMenuProbe = LinuxNewItemProbe()
         dependencies.openApplications = LinuxOpenApplications()
-        dependencies.clipboardChanges = { GnomeShell().copies() }
+        dependencies.clipboardChanges = { DesktopShell().copies() }
         #else
         dependencies.clipboardChanges = { Int(GetClipboardSequenceNumber()) }
         #endif
@@ -803,7 +803,11 @@ public final class WindowsSessionAssembly: @unchecked Sendable {
         return SpeechLanguage.current().locale(preferredLanguages: personLanguages() + [text(format)], region: text(region))
     }
     #else
-    private static let promptConfiguration = PlannerPromptConfiguration(isLinux: true)
+    private static let promptConfiguration = {
+        var configuration = PlannerPromptConfiguration(isLinux: true)
+        configuration.linuxDesktop = DesktopShell.name
+        return configuration
+    }()
 
     /// The language of recognition and of the voice. Many people in Brazil have the system in English, and only the dates
     /// and the money are from there: that says what they speak.
