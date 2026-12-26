@@ -220,6 +220,8 @@ final class LoopbackAuthListener: @unchecked Sendable {
     private let lock = NSLock()
     private var stopping = false
     private var isExpected: (@Sendable ([URLQueryItem]) -> Bool)?
+    /// The connections being served, so closing the listener unblocks them.
+    private var clients: [Int: SocketFD] = [:]
     private let callbacks: AsyncStream<[URLQueryItem]>.Continuation
     private let replies: AsyncStream<[URLQueryItem]>
     private var acceptThread: Thread?
@@ -307,6 +309,13 @@ final class LoopbackAuthListener: @unchecked Sendable {
             for _ in 0..<100 where thread.isExecuting { Thread.sleep(forTimeInterval: 0.001) }
         }
         closeFD(listenSocket)
+        // Unblock any connection still waiting for its request.
+        let open = locked { () -> [SocketFD] in
+            let all = Array(clients.values)
+            clients.removeAll()
+            return all
+        }
+        for client in open { closeFD(client) }
         callbacks.finish()
     }
 
@@ -345,9 +354,21 @@ final class LoopbackAuthListener: @unchecked Sendable {
                 closeFD(client)
                 break
             }
-            handle(client)
-            closeFD(client)
+            let key = Int(truncatingIfNeeded: client)
+            locked { clients[key] = client }
+            // One thread per connection: browsers open TCP preconnects that send nothing, and one
+            // of those must not hold back the callback that arrives on the next connection.
+            Thread { [weak self] in
+                self?.handle(client)
+                self?.finish(client, key: key)
+            }.start()
         }
+    }
+
+    /// Closes the connection unless `close()` already did.
+    private func finish(_ client: SocketFD, key: Int) {
+        let owned = locked { clients.removeValue(forKey: key) != nil }
+        if owned { closeFD(client) }
     }
 
     private func handle(_ client: SocketFD) {

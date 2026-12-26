@@ -159,9 +159,32 @@ public actor WindowsSettings {
         #if os(Windows)
         return (try? await WindowsApplicationController().open(url: url)) != nil
         #else
-        return (try? await LinuxApplicationController().open(url: url)) != nil
+        do {
+            try await LinuxApplicationController().open(url: url)
+            return true
+        } catch {
+            // The desktop shell may not be answering yet (first setup): the desktop's own opener still works.
+            return openWithDesktop(url)
+        }
         #endif
     }
+
+    #if os(Linux)
+    /// `xdg-open` or `gio open`: the default browser without going through the shell of the app.
+    @Sendable private static func openWithDesktop(_ url: URL) -> Bool {
+        for (path, arguments) in [("/usr/bin/xdg-open", [url.absoluteString]), ("/usr/bin/gio", ["open", url.absoluteString])]
+        where FileManager.default.isExecutableFile(atPath: path) {
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: path)
+            process.arguments = arguments
+            do {
+                try process.run()
+                return true
+            } catch { continue }
+        }
+        return false
+    }
+    #endif
 
     deinit { events.finish() }
 
@@ -538,7 +561,7 @@ extension WindowsSettings {
         } catch {
             guard chatGPTWork == nil, chatGPTSerial == serial else { return }
             chatGPTPhase = .signedOut(lastEmail: nil)
-            chatGPTMessage = Self.chatGPTText(for: error)
+            chatGPTMessage = chatGPTText(for: error)
         }
     }
 
@@ -555,7 +578,7 @@ extension WindowsSettings {
                 showChatGPT(account)
             } catch {
                 guard chatGPTSerial == serial else { return }
-                chatGPTMessage = Self.chatGPTText(for: error)
+                chatGPTMessage = chatGPTText(for: error)
                 // The attempt failed, but an earlier session may still be there.
                 if let account = try? await outside.chatGPTAccount() {
                     guard chatGPTSerial == serial else { return }
@@ -581,7 +604,7 @@ extension WindowsSettings {
                 confirmed = try await outside.chatGPTSignOut()
             } catch {
                 guard chatGPTSerial == serial else { return }
-                chatGPTMessage = Self.chatGPTText(for: error)
+                chatGPTMessage = chatGPTText(for: error)
             }
             guard chatGPTSerial == serial else { return }
             if !confirmed && chatGPTMessage == nil {
@@ -618,10 +641,57 @@ extension WindowsSettings {
         }
     }
 
-    private static func chatGPTText(for error: any Error) -> String {
-        (error as? ChatGPTSignInError)?.messagePtBR
-            ?? (error as? ChatGPTSubscriptionError)?.messagePtBR
-            ?? ChatGPTSignInError.exchangeFailed.messagePtBR
+    /// Why the account change did not finish, in the language of Settings and naming this computer.
+    private func chatGPTText(for error: any Error) -> String {
+        if let error = error as? ChatGPTSignInError {
+            switch error {
+            case .cancelled: return text("Login cancelado.", "Sign-in canceled.")
+            case .timedOut: return text("O login passou de 5 minutos e foi encerrado. Tente de novo.", "Sign-in took longer than 5 minutes and was ended. Try again.")
+            case .declined: return text("O acesso não foi autorizado no ChatGPT.", "Access wasn't authorized in ChatGPT.")
+            case .planUseNotGranted: return chatGPTText(for: ChatGPTSubscriptionError.planUseNotGranted)
+            case .wrongAccount:
+                return text("Você entrou com outra conta do ChatGPT. Para trocar, saia e escolha “Usar outra conta”.",
+                            "You signed in with a different ChatGPT account. To switch, sign out and choose “Use Another Account”.")
+            case .invalidResponse:
+                return text("A resposta do login não passou na verificação de segurança. Tente de novo.",
+                            "The sign-in response didn't pass the security check. Try again.")
+            case .exchangeFailed:
+                return text("O ChatGPT não concluiu o login. Confira sua internet e tente de novo.",
+                            "ChatGPT didn't complete the sign-in. Check your internet connection and try again.")
+            case .browserUnavailable: return text("Não foi possível abrir o navegador.", "Couldn't open the browser.")
+            case .callbackUnavailable:
+                return text("Não foi possível preparar o retorno do navegador. Tente de novo.",
+                            "Couldn't prepare the return from the browser. Try again.")
+            }
+        }
+        if let error = error as? ChatGPTSubscriptionError {
+            switch error {
+            case .storageFailed:
+                return text("Não foi possível acessar o login salvo no chaveiro do sistema. Tente de novo.",
+                            "Couldn't access the sign-in saved in the system keychain. Try again.")
+            case .signInRequired: return text("Entre de novo com o ChatGPT.", "Sign in with ChatGPT again.")
+            case .planUseNotGranted:
+                return text("O login funcionou, mas faltou permitir o uso do seu plano do ChatGPT. Entre de novo e aceite essa permissão.",
+                            "You signed in, but you didn't allow the use of your ChatGPT plan. Sign in again and accept that permission.")
+            case .planNotEligible:
+                return text("O ChatGPT não liberou o uso do plano para esta conta. Confira seu plano, o workspace e a região, ou use uma chave de API.",
+                            "ChatGPT doesn't allow plan use for this account. Check your plan, workspace, and region, or use an API key.")
+            case .usageLimitReached:
+                return text("Você chegou ao limite de uso do ChatGPT. Confira o limite do plano e o deste app nos ajustes de uso do ChatGPT.",
+                            "You've reached your ChatGPT usage limit. Check the limits for your plan and for this app in ChatGPT's usage settings.")
+            case .temporarilyUnavailable:
+                return text("O ChatGPT está indisponível agora. Tente de novo em instantes.", "ChatGPT is unavailable right now. Try again in a moment.")
+            case .incompleteResponse, .cutResponse:
+                return text("O ChatGPT interrompeu a resposta antes do fim. Tente de novo.", "ChatGPT stopped the answer before the end. Try again.")
+            case let .requestRejected(status, reason):
+                if let reason {
+                    return text("O ChatGPT recusou o pedido (\(status)): \(reason)", "ChatGPT rejected the request (\(status)): \(reason)")
+                }
+                return text("O ChatGPT recusou o pedido (\(status)). Confira o modelo escolhido.", "ChatGPT rejected the request (\(status)). Check the selected model.")
+            }
+        }
+        return text("O ChatGPT não concluiu o login. Confira sua internet e tente de novo.",
+                    "ChatGPT didn't complete the sign-in. Check your internet connection and try again.")
     }
 
     /// All of it or nothing, and then the test.

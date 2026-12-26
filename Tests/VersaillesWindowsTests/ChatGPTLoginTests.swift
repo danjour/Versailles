@@ -2,6 +2,13 @@ import Foundation
 #if canImport(FoundationNetworking)
 import FoundationNetworking
 #endif
+#if canImport(Darwin)
+import Darwin
+#elseif canImport(Glibc)
+import Glibc
+#elseif os(Windows)
+import WinSDK
+#endif
 import Testing
 import VersaillesCore
 import VersaillesPlatform
@@ -63,6 +70,79 @@ private struct NoTransport: HTTPTransport {
     }
 }
 
+#if os(Windows)
+private typealias TestFamily = UInt16
+#else
+private typealias TestFamily = sa_family_t
+#endif
+
+/// A TCP connection that connects and sends nothing, as browsers do when preconnecting.
+private final class IdleConnection: @unchecked Sendable {
+    struct Failed: Error {}
+
+    #if os(Windows)
+    private let fd: SOCKET
+    #else
+    private let fd: Int32
+    #endif
+
+    init(port: UInt16) throws {
+        #if os(Windows)
+        var wsaData = WSADATA()
+        guard WSAStartup(0x0202, &wsaData) == 0 else { throw Failed() }
+        let streamType = SOCK_STREAM
+        let invalid = SOCKET.max
+        #elseif canImport(Darwin)
+        let streamType = SOCK_STREAM
+        let invalid: Int32 = -1
+        #else
+        let streamType = Int32(SOCK_STREAM.rawValue)
+        let invalid: Int32 = -1
+        #endif
+        let socketFD = socket(AF_INET, streamType, 0)
+        guard socketFD != invalid else { throw Failed() }
+        var address = sockaddr_in()
+        #if canImport(Darwin)
+        address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        #endif
+        address.sin_family = TestFamily(AF_INET)
+        address.sin_port = port.bigEndian
+        #if os(Windows)
+        withUnsafeMutablePointer(to: &address.sin_addr) { pointer in
+            pointer.withMemoryRebound(to: UInt32.self, capacity: 1) { $0.pointee = UInt32(0x7f00_0001).bigEndian }
+        }
+        #else
+        address.sin_addr = in_addr(s_addr: UInt32(0x7f00_0001).bigEndian)
+        #endif
+        let connected = withUnsafePointer(to: &address) { pointer in
+            pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) { socketAddress in
+                #if os(Windows)
+                connect(socketFD, socketAddress, Int32(MemoryLayout<sockaddr_in>.size))
+                #else
+                connect(socketFD, socketAddress, socklen_t(MemoryLayout<sockaddr_in>.size))
+                #endif
+            }
+        }
+        guard connected == 0 else {
+            #if os(Windows)
+            _ = closesocket(socketFD)
+            #else
+            _ = Glibc.close(socketFD)
+            #endif
+            throw Failed()
+        }
+        fd = socketFD
+    }
+
+    func close() {
+        #if os(Windows)
+        _ = closesocket(fd)
+        #else
+        _ = Glibc.close(fd)
+        #endif
+    }
+}
+
 private final class Box<Value>: @unchecked Sendable {
     private let lock = NSLock()
     private var stored: Value?
@@ -118,6 +198,19 @@ private final class Box<Value>: @unchecked Sendable {
         let callback = try #require(await waiting.value)
         #expect(callback.contains { $0.name == "state" && $0.value == "combinado" })
         #expect(callback.contains { $0.name == "code" && $0.value == "uma coisa" }, "a plus in a query is a space")
+    }
+
+    @Test func anIdlePreconnectDoesNotHoldBackTheCallback() async throws {
+        let listener = try LoopbackAuthListener(path: "/auth/callback")
+        defer { listener.close() }
+        listener.expect { items in items.contains { $0.name == "state" && $0.value == "combinado" } }
+        let idle = try IdleConnection(port: listener.port)
+        defer { idle.close() }
+        let waiting = Task { await listener.waitForCallback() }
+        let status = try await Self.get("\(listener.redirectURI)?state=combinado&code=a")
+        #expect(status == 200)
+        let callback = try #require(await waiting.value)
+        #expect(callback.contains { $0.name == "code" && $0.value == "a" })
     }
 
     // MARK: The flow
@@ -212,9 +305,32 @@ private final class Box<Value>: @unchecked Sendable {
         await bench.take("provider.type\tChatGPT (assinatura)", "provider.chatgpt.signIn")
         await bench.settings.chatGPTWork?.value
         let lines = await bench.settings.lines
-        #expect(lines.contains(.status(.bad, ChatGPTSignInError.declined.messagePtBR)))
+        #expect(lines.contains(.status(.bad, "O acesso não foi autorizado no ChatGPT.")))
         #expect(lines.contains(.row("Conta do ChatGPT", "Desconectado")))
         #expect(lines.contains(.button("provider.chatgpt.signIn", "Tente de novo", .link)))
+    }
+
+    @Test func aFailedSignOutNamesThisComputersKeychain() async throws {
+        let bench = try Bench { outside in
+            outside.chatGPTSignOut = { throw ChatGPTSubscriptionError.storageFailed }
+        }
+        defer { bench.end() }
+        await bench.settings.show(welcome: false)
+        await bench.take("provider.type\tChatGPT (assinatura)", "provider.chatgpt.signOut")
+        await bench.settings.chatGPTWork?.value
+        let lines = await bench.settings.lines
+        #expect(lines.contains(.status(.bad, "Não foi possível acessar o login salvo no chaveiro do sistema. Tente de novo.")))
+        #expect(!SettingsLine.encode(lines).contains("Mac"))
+    }
+
+    @Test func theChatGPTKindComesBackToTheSameFields() async throws {
+        let bench = try Bench()
+        defer { bench.end() }
+        await bench.settings.show(welcome: false)
+        await bench.take("provider.type\tChatGPT (assinatura)")
+        let lines = await bench.settings.lines
+        await bench.take("provider.type\tgemini", "provider.type\tChatGPT (assinatura)")
+        #expect(await bench.settings.lines == lines)
     }
 
     @Test func signingInWaitsInTheBrowser() async throws {
