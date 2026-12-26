@@ -137,6 +137,7 @@ private extension SettingsLine {
             "visibility": { ActionVisibilitySettings.load(from: $0.defaults).visibility.rawValue },
             "theme": { PillThemeSettings.load(from: $0.defaults).theme.rawValue },
             "privacy.history": { PrivacySettings.isUsingBrowserHistory(in: $0.defaults) ? "1" : "0" },
+            "localOnly": { WindowsSessionAssembly.isLocalOnly(in: $0.defaults) ? "1" : "0" },
         ]
         for category in ConfirmationCategory.allCases {
             read["confirm.\(category.rawValue)"] = { UserDefaultsConfirmationPreferencesStore(defaults: $0.defaults).load().asks(before: category) ? "1" : "0" }
@@ -194,12 +195,12 @@ private extension SettingsLine {
         let bench = try Bench()
         defer { bench.end() }
         await bench.settings.show(welcome: false)
-        #expect(await bench.settings.lines.contains(.toggle("provider.localOnly", false)))
+        #expect(await bench.settings.lines.contains(.toggle("localOnly", false)))
         _ = bench.asked.take()
-        await bench.take("provider.localOnly\t1")
+        await bench.take("localOnly\t1")
         #expect(bench.defaults.bool(forKey: WindowsSessionAssembly.localOnlyDefaultsKey))
         #expect(bench.asked.take().contains("session"))
-        #expect(await bench.settings.lines.contains(.toggle("provider.localOnly", true)))
+        #expect(await bench.settings.lines.contains(.toggle("localOnly", true)))
         #expect(try (UserDefaults.written(bench.suite)[WindowsSessionAssembly.localOnlyDefaultsKey] as? Bool) == true)
     }
 
@@ -366,6 +367,19 @@ private extension SettingsLine {
     }
 
     #if os(Linux)
+    /// A sleep the test lets go of when it chooses: the patience and the time of the wake test wait on no clock of the machine.
+    private final class Sleeper: @unchecked Sendable {
+        struct Wait { let duration: Duration; let resume: CheckedContinuation<Void, Error> }
+        private let lock = NSLock()
+        private var waits: [Wait] = []
+        func sleep(_ duration: Duration) async throws {
+            try await withCheckedThrowingContinuation { continuation in
+                lock.withLock { waits.append(Wait(duration: duration, resume: continuation)) }
+            }
+        }
+        func next() -> Wait? { lock.withLock { waits.isEmpty ? nil : waits.removeFirst() } }
+    }
+
     /// "Testar a voz": the microphone, the words and the name are shown while the test listens, and nothing is carried out.
     @Test func theTestOfTheNameShowsWhatIsHeardAndNothingIsDone() async throws {
         let (reports, report) = AsyncStream<WakeHearingReport>.makeStream()
@@ -397,6 +411,34 @@ private extension SettingsLine {
         _ = asked.take()
         await bench.take("window.closed\t")
         #expect(asked.take() == ["test false"])
+    }
+
+    /// The test does not stay open forgotten: its patience ends, and then its time does too.
+    @Test func theTestOfTheNameEndsByItself() async throws {
+        let sleeper = Sleeper()
+        let (states, state) = AsyncStream<String>.makeStream()
+        let bench = try Bench { outside in
+            outside.setWakeTest = { state.yield("test \($0)") }
+            outside.sleep = { try await sleeper.sleep($0) }
+        }
+        defer { bench.end() }
+        try bench.voice.pretendToHave(.parakeet)
+        await bench.take("wake.enabled\t1", "wake.phrases\tVersailles")
+        await bench.take("wake.test\t")
+        func nextWait() async -> Sleeper.Wait? {
+            for _ in 0..<10_000 { if let wait = sleeper.next() { return wait }; await Task.yield() }
+            return nil
+        }
+        let patience = try #require(await nextWait())
+        #expect(patience.duration == WakeVoiceTest.patience)
+        patience.resume.resume()
+        let limit = try #require(await nextWait())
+        #expect(limit.duration == WakeVoiceTest.limit - WakeVoiceTest.patience)
+        limit.resume.resume()
+        var ended = false
+        for await value in states where value == "test false" { ended = true; break }
+        #expect(ended)
+        #expect(await bench.settings.lines.contains(.button("wake.test", "Testar")))
     }
     #endif
 

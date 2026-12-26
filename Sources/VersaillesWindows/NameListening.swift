@@ -168,6 +168,8 @@ actor NameListening {
             })
         listener = made
         await made.start()
+        // The test of Settings goes on with the new listener, as on the Mac (`WakeController`).
+        if testing.value { await made.setTesting(true) }
         WindowsTrace.log("name: listening")
         if isBusy { await made.requestStarted() }
     }

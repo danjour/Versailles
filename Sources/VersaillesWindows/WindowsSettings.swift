@@ -33,6 +33,8 @@ public actor WindowsSettings {
         var setWakeTest: @Sendable (_ on: Bool) async -> Void = { _ in }
         /// What the name listening hears while the test is on.
         var wakeHearing: @Sendable () -> AsyncStream<WakeHearingReport> = { AsyncStream { $0.finish() } }
+        /// How the test waits for its patience and its time to end. A test steps it.
+        var sleep: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
         /// False when another program has it: the one before stays.
         var setShortcut: @Sendable (WindowsShortcut, _ name: String) -> Bool = { _, _ in true }
         var test: @Sendable (ConfiguredProvider) async -> ProviderConnectionReport
@@ -188,7 +190,7 @@ public actor WindowsSettings {
         case "provider.address": await edit { $0.address = value }
         case "provider.decides": await edit { $0.decides = on }
         case "provider.save": await save()
-        case "provider.localOnly":
+        case "localOnly":
             defaults.set(on, forKey: WindowsSessionAssembly.localOnlyDefaultsKey)
             _ = outside.sessionPartsChanged()
         case "speech.enabled": await changeSpeech(on: on)
@@ -430,7 +432,7 @@ extension WindowsSettings {
             .row(text("Usar só o modo local, sem internet", "Use only local mode, no internet"),
                  text("Comandos simples, como abrir um app ou rolar a página, funcionam. Pedidos que precisam de um modelo, não. A transcrição e a voz são escolhidas à parte.",
                       "Simple commands, like opening an app or scrolling the page, work. Requests that need a model don't. Transcription and voice are chosen separately.")),
-            .toggle("provider.localOnly", defaults.bool(forKey: WindowsSessionAssembly.localOnlyDefaultsKey)),
+            .toggle("localOnly", defaults.bool(forKey: WindowsSessionAssembly.localOnlyDefaultsKey)),
         ]
     }
 }
@@ -499,12 +501,13 @@ extension WindowsSettings {
         guard canTestWake(WakeSettings.load(from: defaults)) else { return }
         wakeTest = WakeTestRun(isTesting: true, test: WakeVoiceTest())
         wakeTestTimer?.cancel()
+        let sleep = outside.sleep
         wakeTestTimer = Task { [weak self] in
             do {
-                try await Task.sleep(for: WakeVoiceTest.patience)
+                try await sleep(WakeVoiceTest.patience)
                 guard !Task.isCancelled else { return }
                 await self?.wakeTestPatienceEnded()
-                try await Task.sleep(for: WakeVoiceTest.limit - WakeVoiceTest.patience)
+                try await sleep(WakeVoiceTest.limit - WakeVoiceTest.patience)
                 guard !Task.isCancelled else { return }
                 await self?.endWakeTestByTime()
             } catch {}

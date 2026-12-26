@@ -90,8 +90,10 @@ struct NameListeningTests {
         await room.until { $0.heard.contains { $0.hearing == .quiet } }
         room.speak()
         await room.until { $0.heard.contains { if case .words = $0.hearing { true } else { false } } }
-        await room.until { $0.sessionsOver > 0 }
+        // The call was handled by the test and the listening went on: only then the microphone opens again without the app.
+        for _ in 0..<100_000 where room.state.opened < 2 && room.state.calls.isEmpty { await Task.yield() }
         #expect(room.state.calls.isEmpty, "a call during the test opens nothing")
+        #expect(room.state.opened >= 2, "the listening went on after the test call")
         #expect(room.state.heard.contains { if case let .words(text) = $0.hearing { text.contains("Versailles") } else { false } })
         await room.names.setTesting(false)
         await room.names.stop()
