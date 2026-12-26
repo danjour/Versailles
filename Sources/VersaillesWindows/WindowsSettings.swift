@@ -62,6 +62,12 @@ public actor WindowsSettings {
     private var saved = WindowsProviderForm(), draft: WindowsProviderForm?
     private var isUnreadable = false, hasSavedKey = false
     private var form: WindowsProviderForm { draft ?? saved }
+    /// Which provider the fields edit: nil edits the one the app uses first (`WindowsProviderForm.current`).
+    private var editing: ProviderID?
+    /// The fields are for a provider not saved yet, saved as the last reserve of its group.
+    private var isAdding = false
+    /// The saved providers, as last read: the list the page shows, in the order the app uses them.
+    private var providerList = ProvidersConfiguration()
     /// What the last save or test said, until something changes.
     private var result: SettingsLine?
     private(set) var test: Task<Void, Never>?
@@ -190,6 +196,15 @@ public actor WindowsSettings {
         case "provider.address": await edit { $0.address = value }
         case "provider.decides": await edit { $0.decides = on }
         case "provider.save": await save()
+        case let id where id.hasPrefix("provider.enabled."):
+            await setProviderEnabled(String(id.dropFirst("provider.enabled.".count)), on)
+        case let id where id.hasPrefix("provider.edit."):
+            await selectProvider(String(id.dropFirst("provider.edit.".count)))
+        case let id where id.hasPrefix("provider.up."):
+            await moveProvider(String(id.dropFirst("provider.up.".count)), by: -1)
+        case let id where id.hasPrefix("provider.down."):
+            await moveProvider(String(id.dropFirst("provider.down.".count)), by: 1)
+        case "provider.new": await toggleNewProvider()
         case "localOnly":
             defaults.set(on, forKey: WindowsSessionAssembly.localOnlyDefaultsKey)
             _ = outside.sessionPartsChanged()
@@ -299,7 +314,8 @@ extension WindowsSettings {
     private func readProvider() async {
         let configuration = try? store.loadIfPresent() ?? ProvidersConfiguration()
         isUnreadable = configuration == nil
-        saved = WindowsProviderForm(configuration ?? ProvidersConfiguration())
+        providerList = configuration ?? ProvidersConfiguration()
+        saved = isAdding ? WindowsProviderForm(new: true) : WindowsProviderForm(providerList, editing: editing)
         speech = configuration.flatMap(WindowsProviderForm.speech)
         // Once another provider takes its place, nothing else says which server its key is for. The one of this page has the last word.
         for entry in (configuration?.providers ?? []) + [saved.saved].compactMap({ $0 }) {
@@ -321,6 +337,96 @@ extension WindowsSettings {
     /// Where the address a key was typed for is kept.
     private static func addressKey(_ ref: SecretRef) -> String { "Versailles.keyAddress.\(ref.name)" }
 
+    // MARK: The list of providers
+
+    /// Turns a saved provider on or off: the app uses only the ones that are on, in the order of the list.
+    private func setProviderEnabled(_ rawID: String, _ on: Bool) async {
+        guard var configuration = try? store.load(), let index = configuration.providers.firstIndex(where: { $0.id.rawValue == rawID }) else { return }
+        configuration.providers[index].enabled = on
+        await storeProviderList(configuration)
+    }
+
+    /// Puts the fields on another provider of the list. What was typed for the one before is left.
+    private func selectProvider(_ rawID: String) async {
+        editing = ProviderID(rawValue: rawID)
+        isAdding = false
+        draft = nil
+        test?.cancel()
+        (test, result) = (nil, nil)
+        await readProvider()
+    }
+
+    /// Up or down inside its own group: the order the app uses when one fails (`ProvidersConfiguration.move`).
+    private func moveProvider(_ rawID: String, by delta: Int) async {
+        guard var configuration = try? store.load(), let entry = configuration.providers.first(where: { $0.id.rawValue == rawID }),
+              let section = configuration.groupedForUI().first(where: { $0.group == entry.functionGroup }),
+              let position = section.entries.first(where: { $0.provider.id == entry.id })?.indexInGroup else { return }
+        configuration.move(providerID: entry.id, toIndex: position + delta)
+        await storeProviderList(configuration)
+    }
+
+    /// "Adicionar provedor": the fields start a new one, saved as the last reserve of its group.
+    private func toggleNewProvider() async {
+        if isAdding { isAdding = false } else { (isAdding, editing) = (true, nil) }
+        draft = nil
+        test?.cancel()
+        (test, result) = (nil, nil)
+        await readProvider()
+    }
+
+    /// Saves what the buttons of the list changed (on/off, order), and builds the session again.
+    private func storeProviderList(_ configuration: ProvidersConfiguration) async {
+        do { try store.save(configuration) } catch { return result = .status(.bad, notSaved) }
+        await readProvider()
+        _ = outside.sessionPartsChanged()
+    }
+
+    /// The saved providers, group by group, in the order the app uses them: the first is the primary, the rest reserves.
+    private var providerListLines: [SettingsLine] {
+        var lines: [SettingsLine] = []
+        for section in providerList.groupedForUI() where !section.entries.isEmpty {
+            lines.append(.group(providerGroupTitle(section.group)))
+            // The one the app uses first is the first that is on: a disabled one is shown as such and keeps its place.
+            var hasPrimary = false
+            for entry in section.entries {
+                let id = entry.provider.id.rawValue
+                let title = entry.provider.displayName.flatMap { $0.isEmpty ? nil : $0 } ?? WindowsProviderForm.label(of: entry.provider)
+                let role: String
+                if entry.provider.enabled {
+                    role = hasPrimary ? text("Reserva", "Reserve") : text("Principal", "Primary")
+                    hasPrimary = true
+                } else {
+                    role = text("Desativado", "Disabled")
+                }
+                lines += [
+                    .row(title, entry.provider.model.isEmpty ? role : "\(entry.provider.model) · \(role)"),
+                    .toggle("provider.enabled.\(id)", entry.provider.enabled),
+                    .button("provider.edit.\(id)", editing == entry.provider.id ? text("Editando", "Editing") : text("Editar", "Edit"), .link),
+                ]
+                if entry.indexInGroup > 0 { lines.append(.button("provider.up.\(id)", text("Subir", "Move Up"), .link)) }
+                if entry.indexInGroup < section.entries.count - 1 { lines.append(.button("provider.down.\(id)", text("Descer", "Move Down"), .link)) }
+            }
+        }
+        guard !providerList.providers.isEmpty else { return lines }
+        lines.append(.group(text("Adicionar outro provedor", "Add another provider")))
+        lines.append(.button("provider.new", isAdding ? text("Cancelar", "Cancel") : text("Adicionar", "Add"), .link))
+        return lines
+    }
+
+    private func providerGroupTitle(_ group: ProviderFunctionGroup) -> String {
+        switch group {
+        case .decision: text("Decisão", "Decision")
+        case .text: text("Texto", "Text")
+        case .voice: text("Voz", "Voice")
+        }
+    }
+
+    private var providerFormTitle: String {
+        if isAdding { return text("Novo provedor", "New provider") }
+        if editing != nil { return text("Editar provedor", "Edit provider") }
+        return text("Seu provedor", "Your provider")
+    }
+
     private func edit(_ change: (inout WindowsProviderForm) -> Void) async {
         var form = form
         change(&form)
@@ -335,19 +441,25 @@ extension WindowsSettings {
     private func save() async {
         guard test == nil else { return }
         guard let before = try? store.loadIfPresent() ?? ProvidersConfiguration() else { return isUnreadable = true }
-        let form = form, ref = form.secretRef(in: before)
+        let form = form
+        var added: ProviderID?
         do {
+            let beforeIDs = Set(before.providers.map(\.id.rawValue))
             let after = try form.apply(to: before, hasKey: await hasKey(form, in: before))
             if form.kind.entry.type == .claudeCodeSubscription, !(await outside.acceptsClaudeRisk()) {
                 return refuse("Sem aceitar o risco, nada foi salvo.", "Without accepting the risk, nothing was saved.")
             }
             try store.save(after)
+            // A provider just added got its id and key name from the list: its typed key goes there.
+            let new = form.isNew ? after.providers.first { !beforeIDs.contains($0.id.rawValue) } : nil
+            let ref = new?.secretRef ?? form.secretRef(in: before)
             if let ref, !form.key.isEmpty {
                 do { try await secrets.setSecret(Secret(form.key), for: ref) } catch {
                     try store.save(before)
                     return refuse("O Windows não guardou a chave, e nada foi alterado.", "Windows did not store the key, and nothing was changed.")
                 }
             }
+            added = new?.id
         } catch WindowsProviderForm.Problem.noModel {
             return refuse("Escolha ou digite o modelo antes de salvar.", "Choose or enter the model before saving.")
         } catch WindowsProviderForm.Problem.model {
@@ -355,10 +467,13 @@ extension WindowsSettings {
         } catch WindowsProviderForm.Problem.address {
             return refuse("Endereço não aceito. Use https://, sem espaços. http:// só vale para este computador.",
                           "Address not accepted. Use https://, without spaces. http:// only works for this computer.")
+        } catch WindowsProviderForm.Problem.exists {
+            return refuse("Esse provedor já está na lista.", "That provider is already in the list.")
         } catch {
             return result = .status(.bad, notSaved)
         }
         draft = nil
+        if let added { (editing, isAdding) = (added, false) }
         await readProvider()
         _ = outside.sessionPartsChanged()
         guard let entry = saved.saved else { return }
@@ -400,8 +515,9 @@ extension WindowsSettings {
             lines.append(.note(text("Boas-vindas ao Versailles! Escolha seu provedor, cole a chave e clique em Salvar e testar. Depois, veja o atalho na seção Atalho.",
                                     "Welcome to Versailles! Choose your provider, paste the key and click Save and test. Then see your shortcut in the Shortcut section.")))
         }
+        lines += providerListLines
         lines += [
-            .group(text("Seu provedor", "Your provider")),
+            .group(providerFormTitle),
             .row(text("Provedor", "Provider")),
             .list("provider.type", value: form.label, width: 318, form.choices.map { .init(value: $0.label, title: text($0.portuguese, $0.english)) }),
             .row(text("Modelo", "Model")),

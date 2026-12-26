@@ -116,6 +116,7 @@ As nove seções são as do Windows, num processo à parte (`settings.js`). O qu
 
 - **“Acionar pela voz”.** A chave, as frases e a sensibilidade. Com um modelo deste computador em uso, “Testar a voz” liga o teste: mostra o microfone, as palavras e o nome enquanto a pessoa fala, e nada é executado (`WakeVoiceTest`, `NameListening.setTesting`). Ao fechar a janela ou depois de um minuto, o teste acaba. Sem o dicionário ortográfico do sistema não há sugestão de contar uma forma escrita errada do nome como outra chave.
 - **“Usar só o modo local, sem internet”.** Os provedores de decisão e de texto saem da sessão; os de voz continuam (são escolhidos à parte). Os provedores continuam guardados no arquivo para quando a chave for desligada. Com um provedor de decisão configurado, o pedido que precisa de um modelo responde que o modo local só faz comandos simples; sem nenhum, responde que falta a chave de decisão.
+- **A lista de provedores.** Todos os provedores salvos aparecem agrupados em Decisão, Texto e Voz (`ProvidersConfiguration.groupedForUI()`), com o primeiro ligado de cada grupo como principal e os outros como reservas; os botões ligam e desligam, sobem e descem dentro do grupo (`ProvidersConfiguration.move(providerID:toIndex:)`, que reescreve as prioridades lidas pelo `GeneratorFallback`) e escolhem qual deles os campos editam. “Adicionar” cria uma reserva nova no fim do grupo, com id e nome de chave próprios (`addQuebraGalho`, `addOpenAICompatible`, … do runtime); a conta do ChatGPT ainda não tem entrada aqui.
 
 ## Protocolo da extensão
 
@@ -136,7 +137,7 @@ Um teste do `VersaillesRuntimeTests` que grava um ajuste e o lê em seguida pode
 - Provar quem falou em toda frase curta dita por cima de um filme com falas: algumas ficam em dúvida e são ignoradas na conversa aberta. Chamar pelo nome resolve. Tudo isso foi medido numa sala simulada, não com caixa de som e microfone de verdade.
 - O que o Mac tem e aqui ainda não, no Windows também:
   - segurar o atalho para falar, com os pedidos feitos enquanto a pessoa ainda fala, e segurá-lo para responder a uma pergunta;
-  - vários provedores nos Ajustes: a sessão já usa o seguinte quando o primeiro falha (`GeneratorFallback`), mas a janela ainda edita um provedor só, e falta a entrada com a conta do ChatGPT;
+  - a entrada com a conta do ChatGPT nos Ajustes (o provedor em si já existe no runtime);
   - “Reduzir ruído”, que no Mac é o processamento de voz do sistema, sem equivalente aqui; atualizações e “Relatar um problema”, que dependem de uma versão publicada.
 - No Hyprland:
   - provar numa máquina com Omarchy de verdade. Tudo foi medido no Hyprland 0.57.2 do Arch, sem tela e sem placa de vídeo, com as partes do Omarchy que importam imitadas;

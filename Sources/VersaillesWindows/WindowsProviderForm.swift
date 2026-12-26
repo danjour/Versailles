@@ -52,7 +52,7 @@ struct WindowsProviderForm: Equatable, Sendable {
              hasAddress: false, hasKey: false),
     ]
 
-    enum Problem: Error { case noModel, model, address }
+    enum Problem: Error { case noModel, model, address, exists }
 
     private(set) var label = kinds[0].label
     var model = kinds[0].entry.model
@@ -63,12 +63,17 @@ struct WindowsProviderForm: Equatable, Sendable {
     var key = ""
     /// The saved entry the fields come from.
     private(set) var saved: ConfiguredProvider?
+    /// The fields are for a provider not in the list yet: saving adds it as the last reserve of its group.
+    var isNew = false
 
     init() {}
 
-    /// The fields of what is saved.
-    init(_ configuration: ProvidersConfiguration) {
-        guard let entry = Self.current(in: configuration) else { return }
+    /// A provider that is not saved yet.
+    init(new isNew: Bool) { self.isNew = isNew }
+
+    /// The fields of what is saved: the entry `editing`, or the one the app uses first.
+    init(_ configuration: ProvidersConfiguration, editing: ProviderID? = nil) {
+        guard let entry = editing.flatMap({ id in configuration.providers.first { $0.id == id } }) ?? Self.current(in: configuration) else { return }
         saved = entry
         label = Self.label(of: entry)
         model = entry.model
@@ -138,6 +143,12 @@ struct WindowsProviderForm: Equatable, Sendable {
     /// Where its key is, or will be.
     func secretRef(in configuration: ProvidersConfiguration) -> SecretRef? {
         guard kind.hasKey else { return nil }
+        if isNew { return kind.entry.secretRef }
+        if let saved, Self.label(of: saved) == label,
+           let mine = configuration.providers.first(where: { $0.id == saved.id && $0.effectiveKind == saved.effectiveKind }) {
+            // The entry edited has the last word: its key, or the general name of its kind when it has none.
+            return mine.secretRef ?? kind.entry.secretRef
+        }
         return Self.current(in: configuration).flatMap { Self.label(of: $0) == label ? $0.secretRef : nil } ?? kind.entry.secretRef
     }
 
@@ -184,8 +195,13 @@ struct WindowsProviderForm: Equatable, Sendable {
     /// `hasKey`: one that may go to this address is saved under `secretRef(in:)`.
     func apply(to configuration: ProvidersConfiguration, hasKey: Bool) throws(Problem) -> ProvidersConfiguration {
         var next = configuration
-        let old = Self.current(in: configuration), oldLabel = old.map(Self.label)
-        let place = old.flatMap(next.providers.firstIndex) ?? next.providers.endIndex
+        if isNew { return try appendNew(to: &next) }
+        // The entry the fields came from: the one edited, which stays in its place; the one the app uses first otherwise.
+        let current = Self.current(in: configuration)
+        let edited = saved.flatMap { saved in configuration.providers.first { $0.id == saved.id && $0.effectiveKind == saved.effectiveKind } }
+        let old = saved == nil ? current : (edited ?? current), oldLabel = old.map(Self.label)
+        let place = old.flatMap { entry in next.providers.firstIndex { $0.id == entry.id && $0.effectiveKind == entry.effectiveKind } }
+            ?? next.providers.endIndex
         var entry = try entry(over: oldLabel == label ? old : nil, hasKey: hasKey || !key.isEmpty)
         if oldLabel == label {
             next.providers[place] = entry
@@ -194,7 +210,9 @@ struct WindowsProviderForm: Equatable, Sendable {
             entry.priority = max(entry.priority, old?.priority ?? 0)
             let ahead = next.providers[..<place].filter { !Self.isOurs($0) }.count
             next.providers.removeAll(where: Self.isOurs)
-            next.providers.insert(entry, at: ahead)
+            // The one edited is another, of another kind: it leaves its place for the new one.
+            if old != current, let old { next.providers.removeAll { $0.id == old.id && $0.effectiveKind == old.effectiveKind } }
+            next.providers.insert(entry, at: min(ahead, next.providers.endIndex))
         }
         // The key typed now takes the place of the one with that name. Who has it at another server is left without one.
         if !key.isEmpty {
@@ -219,6 +237,41 @@ struct WindowsProviderForm: Equatable, Sendable {
         } else {
             next.providers.removeAll { $0.id == decision.id && $0.functionGroup == .decision }
             next.providers.append(decision)
+        }
+        return next
+    }
+
+    /// This provider not in the list yet: it enters as the last reserve of its group, with an id and a key name of its own.
+    private func appendNew(to next: inout ProvidersConfiguration) throws(Problem) -> ProvidersConfiguration {
+        let wanted = model.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !wanted.isEmpty else { throw .noModel }
+        func added(_ work: () throws -> ConfiguredProvider) throws(Problem) -> ConfiguredProvider {
+            do { return try work() } catch let problem as Problem { throw problem } catch { throw .model }
+        }
+        switch label {
+        case "QuebraGalho": _ = try added { try next.addQuebraGalho(model: wanted) }
+        case "QuebraGalho (Anthropic)": _ = try added { try next.addQuebraGalhoAnthropic(model: wanted) }
+        case "openAICompatible":
+            guard let url = try url(for: .openAICompatible) else { throw .address }
+            _ = try added { try next.addOpenAICompatible(displayName: kind.english, baseURL: url, model: wanted) }
+        case "anthropic":
+            guard let url = try url(for: .anthropic) else { throw .address }
+            _ = try added { try next.addAnthropicCompatible(displayName: kind.english, baseURL: url, model: wanted) }
+        case "Claude (assinatura)":
+            guard !next.providers.contains(where: { $0.type == .claudeCodeSubscription }) else { throw .exists }
+            _ = try added { try next.addClaudeCodeSubscription(model: wanted) }
+        default:
+            // The kinds with no ready entry of their own: the template, with an id and a key name that are not taken.
+            var entry = try entry(over: nil, hasKey: false)
+            entry.enabled = true
+            entry.id = ProvidersConfiguration.uniqueID(base: kind.entry.id.rawValue, in: next, avoidingSavedKeys: true)
+            entry.priority = ProvidersConfiguration.nextReservePriority(in: entry.functionGroup, configuration: next)
+            if kind.hasKey {
+                let template = kind.entry.secretRef?.name
+                let isFree = template.map { name in !next.providers.contains { $0.secretRef?.name == name } } ?? false
+                entry.secretRef = entry.id == kind.entry.id && isFree ? kind.entry.secretRef : SecretRef(name: "provider.\(entry.id.rawValue).apiKey")
+            }
+            _ = try added { try next.add(entry) }
         }
         return next
     }

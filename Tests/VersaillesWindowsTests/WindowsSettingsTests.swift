@@ -166,6 +166,11 @@ private extension SettingsLine {
                 #expect(after.count == before.count - 2 && !after.contains { $0.id == "confirm.withoutShortcut" })
                 continue
             }
+            // The voice over the internet is a provider of the list: changing it changes the list too.
+            if id == "speech.enabled" || id == "speech.model" {
+                #expect(after != before)
+                continue
+            }
             #expect(before.count == after.count && zip(before, after).allSatisfy { $0 == $1 || $0.id == id }, "\(id)")
         }
         #expect(changed == Set(Self.read.keys), "the table has what the window has")
@@ -1009,6 +1014,156 @@ private extension SettingsLine {
         #expect(shown.take().last?.contains("Não funciona") == true)
         #expect(try bench.store.load().providers.first?.model == "modelo-x")
         #expect(bench.asked.take() == ["session"], "saved and tested once")
+    }
+
+    // MARK: The list of providers
+
+    private func textProvider(_ id: String, priority: Int, model: String, on: Bool = true) -> ConfiguredProvider {
+        ConfiguredProvider(id: ProviderID(rawValue: id), type: .openAICompatible, displayName: id.capitalized, capabilities: [.textInput, .textGeneration],
+                           priority: priority, enabled: on, baseURL: URL(string: "https://\(id).exemplo/v1"), model: model,
+                           secretRef: SecretRef(name: "provider.\(id).apiKey"))
+    }
+
+    /// The saved providers show in the order the app uses them: the first of each group is the primary, the rest are reserves.
+    @Test func theProvidersShowInTheOrderTheAppUsesThem() async throws {
+        let bench = try Bench(saved: [textProvider("uma", priority: 30, model: "modelo-a"), textProvider("duas", priority: 20, model: "modelo-b"),
+                                       textProvider("tres", priority: 10, model: "modelo-c"),
+                                       ConfiguredProvider.jev(priority: 10)])
+        defer { bench.end() }
+        await bench.settings.show(welcome: false)
+        _ = bench.asked.take()
+        let lines = await bench.settings.lines
+        #expect(lines.contains(.group("Decisão")) && lines.contains(.group("Texto")))
+        #expect(lines.contains(.row("Uma", "modelo-a · Principal")) && lines.contains(.row("Duas", "modelo-b · Reserva")))
+        #expect(lines.contains(.row("Tres", "modelo-c · Reserva")))
+        #expect(lines.contains(.toggle("provider.enabled.uma", true)) && lines.contains(.toggle("provider.enabled.tres", true)))
+        #expect(lines.contains(.button("provider.edit.duas", "Editar", .link)))
+        #expect(!lines.contains { $0.id == "provider.up.uma" } && lines.contains(.button("provider.down.uma", "Descer", .link)))
+        #expect(lines.contains(.button("provider.up.tres", "Subir", .link)) && !lines.contains { $0.id == "provider.down.tres" })
+        #expect(lines.contains(.button("provider.new", "Adicionar", .link)))
+
+        // Turned off, the first leaves its place to the second in the fields and in the list.
+        await bench.take("provider.enabled.uma\t0")
+        #expect(try bench.store.load().providers.first { $0.id.rawValue == "uma" }?.enabled == false)
+        let after = await bench.settings.lines
+        #expect(after.contains(.row("Uma", "modelo-a · Desativado")) && after.contains(.row("Duas", "modelo-b · Principal")))
+        #expect(after.contains(.text("provider.model", value: "modelo-b", width: 318, hint: "Nome do modelo")))
+        #expect(bench.asked.take() == ["session"])
+    }
+
+    /// Up and down move the provider inside its own group and rewrite the priorities the routing reads (`GeneratorFallback`).
+    @Test func movingAProviderChangesTheOrderOfItsGroup() async throws {
+        let bench = try Bench(saved: [textProvider("uma", priority: 30, model: "modelo-a"), textProvider("duas", priority: 20, model: "modelo-b"),
+                                       textProvider("tres", priority: 10, model: "modelo-c"), ConfiguredProvider.jev(priority: 10)])
+        defer { bench.end() }
+        await bench.settings.show(welcome: false)
+        _ = bench.asked.take()
+        await bench.take("provider.down.uma\t")
+        var entries = try bench.store.load().providers
+        #expect(entries.map(\.id.rawValue) == ["uma", "duas", "tres", "jev"], "the file keeps its order")
+        #expect(entries.first { $0.id.rawValue == "duas" }?.priority == 30 && entries.first { $0.id.rawValue == "uma" }?.priority == 29
+                && entries.first { $0.id.rawValue == "tres" }?.priority == 28)
+        #expect(entries.first { $0.id.rawValue == "jev" }?.priority == 10, "another group keeps its priorities")
+        let lines = await bench.settings.lines
+        #expect(lines.contains(.row("Duas", "modelo-b · Principal")) && lines.contains(.row("Uma", "modelo-a · Reserva")))
+        #expect(lines.contains(.button("provider.up.uma", "Subir", .link)) && lines.contains(.button("provider.down.uma", "Descer", .link)))
+        #expect(bench.asked.take() == ["session"])
+
+        await bench.take("provider.up.tres\t")
+        entries = try bench.store.load().providers
+        #expect(entries.first { $0.id.rawValue == "duas" }?.priority == 30 && entries.first { $0.id.rawValue == "tres" }?.priority == 29
+                && entries.first { $0.id.rawValue == "uma" }?.priority == 28)
+        #expect(bench.asked.take() == ["session"])
+    }
+
+    /// "Editar" puts the fields on the provider chosen: what is saved changes that one, where it is in the list.
+    @Test func editingAReserveChangesOnlyThatProvider() async throws {
+        let bench = try Bench(saved: [textProvider("uma", priority: 30, model: "modelo-a"), textProvider("duas", priority: 20, model: "modelo-b")])
+        defer { bench.end() }
+        await bench.settings.show(welcome: false)
+        await bench.take("provider.edit.duas\t")
+        var lines = await bench.settings.lines
+        #expect(lines.contains(.button("provider.edit.duas", "Editando", .link)))
+        #expect(lines.contains(.text("provider.model", value: "modelo-b", width: 318, hint: "Nome do modelo")))
+        #expect(lines.contains(.group("Editar provedor")))
+
+        await bench.take("provider.model\tmodelo-novo", "provider.key\tchave-nova", "provider.save\t")
+        let entries = try bench.store.load().providers
+        #expect(entries.map(\.model) == ["modelo-a", "modelo-novo"] && entries.map(\.priority) == [30, 20])
+        let savedKey = try await bench.key("provider.duas.apiKey")
+        #expect(entries[1].secretRef?.name == "provider.duas.apiKey" && savedKey == "chave-nova")
+        #expect(bench.asked.take().contains("session"))
+        lines = await bench.settings.lines
+        #expect(lines.contains(.button("provider.edit.duas", "Editando", .link)) && lines.contains(.row("Duas", "modelo-novo · Reserva")))
+
+        await bench.take("provider.edit.uma\t", "provider.model\tmodelo-outro", "provider.save\t")
+        #expect(try bench.store.load().providers.map(\.model) == ["modelo-outro", "modelo-novo"])
+    }
+
+    /// "Adicionar" makes a reserve of the chosen kind, with an id and a key name of its own, and the fields go on with it.
+    @Test func addingAProviderAppendsItAsTheLastReserve() async throws {
+        let bench = try Bench(saved: [.quebraGalho()])
+        defer { bench.end() }
+        await bench.settings.show(welcome: false)
+        await bench.take("provider.new\t")
+        var lines = await bench.settings.lines
+        #expect(lines.contains(.group("Novo provedor")) && lines.contains(.button("provider.new", "Cancelar", .link)))
+        await bench.take("provider.type\tQuebraGalho (Anthropic)", "provider.model\toutro-modelo", "provider.key\tchave-nova", "provider.save\t")
+        let entries = try bench.store.load().providers
+        #expect(entries.map(\.id.rawValue) == ["quebragalho", "quebragalho-anthropic"])
+        #expect(entries[1].model == "outro-modelo" && entries[1].priority == 75 && entries[1].enabled)
+        #expect(entries[1].secretRef?.name == "provider.quebragalho-anthropic.apiKey")
+        let firstKey = try await bench.key("provider.quebragalho-anthropic.apiKey")
+        #expect(firstKey == "chave-nova")
+        lines = await bench.settings.lines
+        #expect(lines.contains(.button("provider.edit.quebragalho-anthropic", "Editando", .link)))
+        #expect(lines.contains(.row("QuebraGalho (Anthropic)", "outro-modelo · Reserva")))
+        #expect(lines.contains(.button("provider.new", "Adicionar", .link)), "the fields go on with the provider just added")
+        #expect(bench.asked.take().contains("session"))
+        await bench.settings.test?.value
+
+        // Another one of the same kind gets an id and a key of its own.
+        await bench.take("provider.new\t", "provider.key\tsegunda-chave", "provider.save\t")
+        let three = try bench.store.load().providers
+        #expect(three.map(\.id.rawValue) == ["quebragalho", "quebragalho-anthropic", "quebragalho-b"])
+        #expect(three[2].model == "muse-ember-1.1" && three[2].priority == 65)
+        let secondKey = try await bench.key("provider.quebragalho-b.apiKey")
+        #expect(three[2].secretRef?.name == "provider.quebragalho-b.apiKey" && secondKey == "segunda-chave")
+        await bench.settings.test?.value
+
+        // Pressing "Novo provedor" again leaves it without saving anything.
+        await bench.take("provider.new\t")
+        #expect(await bench.settings.lines.contains(.group("Novo provedor")))
+        await bench.take("provider.new\t")
+        #expect(await bench.settings.lines.contains(.group("Seu provedor")))
+        #expect(try bench.store.load().providers.count == 3)
+    }
+
+    /// A compatible provider added by the list keeps the address and the model typed, and its key under its own name.
+    @Test func addingACompatibleProviderUsesItsAddressAndModel() async throws {
+        let bench = try Bench(saved: [.quebraGalho()])
+        defer { bench.end() }
+        await bench.settings.show(welcome: false)
+        await bench.take("provider.new\t", "provider.type\topenAICompatible", "provider.address\thttps://meu.exemplo/v1",
+                         "provider.model\tmodelo-x", "provider.key\tminha-chave", "provider.save\t")
+        let entries = try bench.store.load().providers, added = try #require(entries.last)
+        #expect(entries.count == 2 && added.id.rawValue == "openai-compatible" && added.type == .openAICompatible)
+        #expect(added.baseURL?.absoluteString == "https://meu.exemplo/v1" && added.model == "modelo-x" && added.priority == 75)
+        #expect(added.secretRef?.name == "provider.openai-compatible.apiKey")
+        let addedKey = try await bench.key("provider.openai-compatible.apiKey")
+        #expect(addedKey == "minha-chave")
+        await bench.settings.test?.value
+    }
+
+    /// There is one Claude plan per computer: asking for another says so and saves nothing.
+    @Test func aSecondClaudeSubscriptionIsRefused() async throws {
+        let bench = try Bench(saved: [ConfiguredProvider.claudeCodeSubscription()])
+        defer { bench.end() }
+        await bench.settings.show(welcome: false)
+        await bench.take("provider.new\t", "provider.type\tClaude (assinatura)", "provider.save\t")
+        #expect(await bench.status == .status(.bad, "Esse provedor já está na lista."))
+        #expect(try bench.store.load().providers == [.claudeCodeSubscription()])
+        #expect(!bench.asked.take().contains("session"))
     }
 
     @Test(arguments: ["provider.model\toutro", "window.closed\t"]) func anAnswerAboutWhatIsGoneIsNotShown(_ change: String) async throws {
