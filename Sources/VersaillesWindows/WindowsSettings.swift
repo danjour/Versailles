@@ -38,6 +38,10 @@ public actor WindowsSettings {
         /// False when another program has it: the one before stays.
         var setShortcut: @Sendable (WindowsShortcut, _ name: String) -> Bool = { _, _ in true }
         var test: @Sendable (ConfiguredProvider) async -> ProviderConnectionReport
+        /// The ChatGPT account as Settings finds it, and signing in through the browser and out.
+        var chatGPTAccount: @Sendable () async throws -> ChatGPTAccountState = { .signedOut(lastEmail: nil) }
+        var chatGPTSignIn: @Sendable (_ newAccount: Bool) async throws -> ChatGPTAccountState = { _ in throw ChatGPTSignInError.browserUnavailable }
+        var chatGPTSignOut: @Sendable () async throws -> Bool = { true }
     }
 
     private enum Event { case open(welcome: Bool), change(String), voice }
@@ -71,6 +75,17 @@ public actor WindowsSettings {
     /// What the last save or test said, until something changes.
     private var result: SettingsLine?
     private(set) var test: Task<Void, Never>?
+
+    /// The ChatGPT account as the form shows it: read when the fields are of that provider.
+    private enum ChatGPTPhase: Equatable { case loading, signedOut(lastEmail: String?), waiting, connected(email: String?) }
+    private var chatGPTPhase = ChatGPTPhase.loading
+    /// Outcome worth telling the person, in their language. Never contains codes or tokens.
+    private var chatGPTMessage: String?
+    private var chatGPTNewAccount = false
+    /// Bumped when a sign-in or sign-out in flight is left behind, so its result is not shown.
+    private var chatGPTSerial = 0
+    /// The sign-in or sign-out in flight; tests wait on it.
+    private(set) var chatGPTWork: Task<Void, Never>?
 
     /// The download or removal of a voice, as last heard of.
     private var voicePhase = WindowsVoiceModels.Phase.idle, answersPhase = WindowsVoiceModels.Phase.idle
@@ -115,6 +130,8 @@ public actor WindowsSettings {
 
     public init(assembly: WindowsSessionAssembly, host: WindowsUIHost) {
         let permissions = WindowsPermissionsProvider()
+        let transport = URLSessionTransport()
+        let chatGPT = ChatGPTAccount(secretStore: assembly.secrets, transport: transport, openBrowser: Self.openBrowser)
         self.init(store: assembly.configurationStore, secrets: assembly.secrets, voice: assembly.voiceModels, answers: assembly.answerVoices, outside: Outside(
             open: { host.openSettings($0, section: $1) },
             update: { host.updateSettings($0) },
@@ -131,7 +148,19 @@ public actor WindowsSettings {
             setWakeTest: { await assembly.setWakeTest($0) },
             wakeHearing: { assembly.wakeTestHearing() },
             setShortcut: { host.setShortcut($0, name: $1) },
-            test: { await ProviderConnectionTester(secretStore: assembly.secrets, transport: URLSessionTransport()).test($0) }))
+            test: { await ProviderConnectionTester(secretStore: assembly.secrets, transport: transport).test($0) },
+            chatGPTAccount: { try await chatGPT.state() },
+            chatGPTSignIn: { try await chatGPT.signIn(newAccount: $0) },
+            chatGPTSignOut: { try await chatGPT.signOut() }))
+    }
+
+    /// Opens the sign-in page in the person's browser.
+    @Sendable private static func openBrowser(_ url: URL) async -> Bool {
+        #if os(Windows)
+        return (try? await WindowsApplicationController().open(url: url)) != nil
+        #else
+        return (try? await LinuxApplicationController().open(url: url)) != nil
+        #endif
     }
 
     deinit { events.finish() }
@@ -188,6 +217,7 @@ public actor WindowsSettings {
         case "window.activated": await look()
         case "window.closed":
             await stopWakeTest()
+            cancelChatGPTWork(clearing: true)
             (welcome, refusedSpeech, leftWordsOut, shortcutProblem, heardMicrophone) = (false, nil, false, nil, nil)
             return await edit { $0 = saved }
         case "provider.type": await edit { $0.choose(value) }
@@ -205,6 +235,10 @@ public actor WindowsSettings {
         case let id where id.hasPrefix("provider.down."):
             await moveProvider(String(id.dropFirst("provider.down.".count)), by: 1)
         case "provider.new": await toggleNewProvider()
+        case "provider.chatgpt.signIn": signInChatGPT(newAccount: false)
+        case "provider.chatgpt.otherAccount": signInChatGPT(newAccount: true)
+        case "provider.chatgpt.cancel": chatGPTWork?.cancel()
+        case "provider.chatgpt.signOut": signOutChatGPT()
         case "localOnly":
             defaults.set(on, forKey: WindowsSessionAssembly.localOnlyDefaultsKey)
             _ = outside.sessionPartsChanged()
@@ -322,6 +356,7 @@ extension WindowsSettings {
             if let ref = entry.secretRef { defaults.set(entry.baseURL?.absoluteString ?? "", forKey: Self.addressKey(ref)) }
         }
         await lookForKey()
+        if form.kind.entry.type == .chatGPTSubscription { await loadChatGPTAccount() }
     }
 
     /// Of the provider that is chosen, not only of the saved one.
@@ -351,6 +386,7 @@ extension WindowsSettings {
         editing = ProviderID(rawValue: rawID)
         isAdding = false
         draft = nil
+        cancelChatGPTWork(clearing: true)
         test?.cancel()
         (test, result) = (nil, nil)
         await readProvider()
@@ -369,6 +405,7 @@ extension WindowsSettings {
     private func toggleNewProvider() async {
         if isAdding { isAdding = false } else { (isAdding, editing) = (true, nil) }
         draft = nil
+        cancelChatGPTWork(clearing: true)
         test?.cancel()
         (test, result) = (nil, nil)
         await readProvider()
@@ -429,12 +466,162 @@ extension WindowsSettings {
 
     private func edit(_ change: (inout WindowsProviderForm) -> Void) async {
         var form = form
+        let wasChatGPT = form.kind.entry.type == .chatGPTSubscription
         change(&form)
+        let isChatGPT = form.kind.entry.type == .chatGPTSubscription
         draft = form == saved ? nil : form
+        if wasChatGPT && !isChatGPT { cancelChatGPTWork(clearing: true) }
         // A test of what the fields no longer say is about something else.
         test?.cancel()
         (test, result) = (nil, nil)
         await lookForKey()
+        if isChatGPT && !wasChatGPT {
+            chatGPTPhase = .loading
+            chatGPTMessage = nil
+            await loadChatGPTAccount()
+        }
+    }
+
+    // MARK: The ChatGPT account
+
+    /// What the form says of the account, and the ways to sign in and out.
+    private var chatGPTLines: [SettingsLine] {
+        var lines: [SettingsLine] = [
+            .row(text("Conta do ChatGPT", "ChatGPT account"), chatGPTStateText),
+        ]
+        switch chatGPTPhase {
+        case .loading:
+            break
+        case .waiting:
+            lines.append(.button("provider.chatgpt.cancel", text("Cancelar login", "Cancel Sign-In"), .link))
+        case let .signedOut(lastEmail):
+            lines.append(.button(
+                "provider.chatgpt.signIn",
+                chatGPTMessage == nil ? text("Entrar com ChatGPT", "Sign In with ChatGPT") : text("Tente de novo", "Try Again"), .link
+            ))
+            if lastEmail != nil {
+                lines.append(.button(
+                    "provider.chatgpt.otherAccount",
+                    chatGPTNewAccount ? text("Usar conta anterior", "Use Previous Account") : text("Usar outra conta", "Use Another Account"), .link
+                ))
+            }
+        case .connected:
+            lines.append(.button("provider.chatgpt.signOut", text("Sair", "Sign Out"), .link))
+        }
+        if let chatGPTMessage {
+            lines.append(.status(.bad, chatGPTMessage))
+        } else if case .signedOut = chatGPTPhase {
+            lines.append(.status(.plain, text("O login abre no navegador. Use seu plano para gerar texto sem chave de API.",
+                                              "Sign-in opens in your browser. Use your plan to generate text without an API key.")))
+        }
+        return lines
+    }
+
+    private var chatGPTStateText: String {
+        switch chatGPTPhase {
+        case .loading: return text("Verificando conta…", "Checking account…")
+        case .signedOut: return text("Desconectado", "Disconnected")
+        case .waiting: return text("Continue no navegador…", "Continue in your browser…")
+        case let .connected(email): return email ?? text("Conectado", "Connected")
+        }
+    }
+
+    /// Reads the saved account. Does nothing during a sign-in or sign-out.
+    private func loadChatGPTAccount() async {
+        guard chatGPTWork == nil else { return }
+        let serial = chatGPTSerial
+        do {
+            let account = try await outside.chatGPTAccount()
+            guard chatGPTWork == nil, chatGPTSerial == serial else { return }
+            showChatGPT(account)
+            if case .connected = account { chatGPTMessage = nil }
+        } catch {
+            guard chatGPTWork == nil, chatGPTSerial == serial else { return }
+            chatGPTPhase = .signedOut(lastEmail: nil)
+            chatGPTMessage = Self.chatGPTText(for: error)
+        }
+    }
+
+    private func signInChatGPT(newAccount: Bool) {
+        guard chatGPTWork == nil else { return }
+        chatGPTNewAccount = newAccount
+        chatGPTPhase = .waiting
+        chatGPTMessage = nil
+        let serial = chatGPTSerial
+        chatGPTWork = Task {
+            do {
+                let account = try await outside.chatGPTSignIn(newAccount)
+                guard chatGPTSerial == serial else { return }
+                showChatGPT(account)
+            } catch {
+                guard chatGPTSerial == serial else { return }
+                chatGPTMessage = Self.chatGPTText(for: error)
+                // The attempt failed, but an earlier session may still be there.
+                if let account = try? await outside.chatGPTAccount() {
+                    guard chatGPTSerial == serial else { return }
+                    showChatGPT(account)
+                } else {
+                    chatGPTPhase = .signedOut(lastEmail: nil)
+                }
+            }
+            guard chatGPTSerial == serial else { return }
+            chatGPTWork = nil
+            outside.update(SettingsLine.encode(lines))
+        }
+    }
+
+    private func signOutChatGPT() {
+        guard chatGPTWork == nil else { return }
+        chatGPTPhase = .loading
+        chatGPTMessage = nil
+        let serial = chatGPTSerial
+        chatGPTWork = Task {
+            var confirmed = true
+            do {
+                confirmed = try await outside.chatGPTSignOut()
+            } catch {
+                guard chatGPTSerial == serial else { return }
+                chatGPTMessage = Self.chatGPTText(for: error)
+            }
+            guard chatGPTSerial == serial else { return }
+            if !confirmed && chatGPTMessage == nil {
+                chatGPTMessage = text("Você saiu neste computador, mas o ChatGPT não confirmou o encerramento. Se quiser garantir, desconecte o Versailles nos ajustes do ChatGPT.",
+                                      "You signed out on this computer, but ChatGPT didn't confirm it. To be sure, disconnect Versailles in ChatGPT's settings.")
+            }
+            if let account = try? await outside.chatGPTAccount() {
+                guard chatGPTSerial == serial else { return }
+                showChatGPT(account)
+            } else {
+                chatGPTPhase = .signedOut(lastEmail: nil)
+            }
+            guard chatGPTSerial == serial else { return }
+            chatGPTWork = nil
+            outside.update(SettingsLine.encode(lines))
+        }
+    }
+
+    /// Leaves behind the attempt in flight, so its result is not shown.
+    private func cancelChatGPTWork(clearing: Bool) {
+        chatGPTSerial &+= 1
+        chatGPTWork?.cancel()
+        chatGPTWork = nil
+        if clearing {
+            chatGPTMessage = nil
+            chatGPTPhase = .loading
+        }
+    }
+
+    private func showChatGPT(_ account: ChatGPTAccountState) {
+        switch account {
+        case let .connected(email): chatGPTPhase = .connected(email: email)
+        case let .signedOut(lastEmail): chatGPTPhase = .signedOut(lastEmail: lastEmail)
+        }
+    }
+
+    private static func chatGPTText(for error: any Error) -> String {
+        (error as? ChatGPTSignInError)?.messagePtBR
+            ?? (error as? ChatGPTSubscriptionError)?.messagePtBR
+            ?? ChatGPTSignInError.exchangeFailed.messagePtBR
     }
 
     /// All of it or nothing, and then the test.
@@ -451,8 +638,9 @@ extension WindowsSettings {
             }
             try store.save(after)
             // A provider just added got its id and key name from the list: its typed key goes there.
+            // A kind without an API key has no slot for one: its `secretRef` names the saved session instead.
             let new = form.isNew ? after.providers.first { !beforeIDs.contains($0.id.rawValue) } : nil
-            let ref = new?.secretRef ?? form.secretRef(in: before)
+            let ref = form.kind.hasKey ? (new?.secretRef ?? form.secretRef(in: before)) : nil
             if let ref, !form.key.isEmpty {
                 do { try await secrets.setSecret(Secret(form.key), for: ref) } catch {
                     try store.save(before)
@@ -523,6 +711,9 @@ extension WindowsSettings {
             .row(text("Modelo", "Model")),
             .text("provider.model", value: form.model, width: 318, hint: text("Nome do modelo", "Model name")),
         ]
+        if kind.entry.type == .chatGPTSubscription {
+            lines += chatGPTLines
+        }
         if kind.hasKey {
             lines += [
                 .row(text("Chave de API", "API key"), text("Fica guardada no Gerenciador de Credenciais do Windows.", "Kept in the Windows Credential Manager.")),

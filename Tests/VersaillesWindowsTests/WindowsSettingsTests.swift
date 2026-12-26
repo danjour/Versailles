@@ -723,7 +723,7 @@ private extension SettingsLine {
         #expect(all.count == 1)
         #expect(entry.id == kind.entry.id && entry.type == kind.entry.type && entry.baseURL == kind.entry.baseURL && entry.priority == kind.entry.priority)
         #expect(entry.model == "claude-exemplo" && entry.secretRef == kind.entry.secretRef)
-        if let ref = kind.entry.secretRef { #expect(try await bench.key(ref.name) == "chave-inventada", "without what came around it") }
+        if kind.hasKey, let ref = kind.entry.secretRef { #expect(try await bench.key(ref.name) == "chave-inventada", "without what came around it") }
         #expect(WindowsProviderForm(try bench.store.load()).label == label)
         #expect(bench.asked.take() == ["session"])
         #expect(await !SettingsLine.encode(bench.settings.lines).contains("chave-inventada"))
@@ -780,13 +780,13 @@ private extension SettingsLine {
     }
 
     @Test func aProviderTheListDoesNotHaveIsThereWhenItIsTheSavedOne() async throws {
-        let bench = try Bench(saved: [.chatGPTSubscription()])
+        let bench = try Bench(saved: [.geminiDecision()])
         defer { bench.end() }
         await bench.settings.show(welcome: false)
         let lines = await bench.settings.lines
-        #expect(lines.contains { if case let .list("provider.type", value, _, choices) = $0 { choices.map(\.value).contains(value) && value == "chatGPTSubscription" } else { false } })
+        #expect(lines.contains { if case let .list("provider.type", value, _, choices) = $0 { choices.map(\.value).contains(value) && value == "geminiDecision" } else { false } })
         #expect(!lines.contains { $0.id == "provider.key" || $0.id == "provider.address" })
-        await bench.take("provider.type\tQuebraGalho", "provider.type\tchatGPTSubscription")
+        await bench.take("provider.type\tQuebraGalho", "provider.type\tgeminiDecision")
         #expect(await bench.settings.lines == lines)
     }
 

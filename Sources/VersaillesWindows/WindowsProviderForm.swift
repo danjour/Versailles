@@ -50,6 +50,8 @@ struct WindowsProviderForm: Equatable, Sendable {
         Kind("OpenRouter", .openAICompatible, address: "https://openrouter.ai/api/v1", key: "provider.openrouter.apiKey"),
         Kind("Claude (assinatura)", pt: "Claude (sua assinatura)", en: "Claude (your subscription)", .claudeCodeSubscription(model: "sonnet", priority: 85),
              hasAddress: false, hasKey: false),
+        Kind("ChatGPT (assinatura)", pt: "ChatGPT (sua conta)", en: "ChatGPT (your account)", .chatGPTSubscription(),
+             hasAddress: false, hasKey: false),
     ]
 
     enum Problem: Error { case noModel, model, address, exists }
@@ -124,6 +126,7 @@ struct WindowsProviderForm: Equatable, Sendable {
         case .openAICompatible where entry.id.rawValue == "quebragalho" || host == SharedKeyService.quebraGalho.host: return "QuebraGalho"
         case .anthropic where entry.id.rawValue == "quebragalho-anthropic" || host == SharedKeyService.quebraGalho.host: return "QuebraGalho (Anthropic)"
         case .claudeCodeSubscription: return "Claude (assinatura)"
+        case .chatGPTSubscription: return "ChatGPT (assinatura)"
         // A key saved before this name existed is under the general one, and stays there.
         case .openAICompatible where host == "openrouter.ai" && entry.secretRef.map { $0.name == "provider.openrouter.apiKey" } ?? true: return "OpenRouter"
         default: return entry.type.rawValue
@@ -260,6 +263,9 @@ struct WindowsProviderForm: Equatable, Sendable {
         case "Claude (assinatura)":
             guard !next.providers.contains(where: { $0.type == .claudeCodeSubscription }) else { throw .exists }
             _ = try added { try next.addClaudeCodeSubscription(model: wanted) }
+        case "ChatGPT (assinatura)":
+            guard !next.providers.contains(where: { $0.type == .chatGPTSubscription }) else { throw .exists }
+            _ = try added { try next.addChatGPTSubscription(model: wanted) }
         default:
             // The kinds with no ready entry of their own: the template, with an id and a key name that are not taken.
             var entry = try entry(over: nil, hasKey: false)
@@ -278,7 +284,7 @@ struct WindowsProviderForm: Equatable, Sendable {
 
     /// Written by this window: another choice takes its place, so two never compete.
     private static func isOurs(_ entry: ConfiguredProvider) -> Bool {
-        ["primary", "quebragalho", "quebragalho-anthropic", "opencode"].contains(entry.id.rawValue) || entry.type == .claudeCodeSubscription
+        ["primary", "quebragalho", "quebragalho-anthropic", "opencode"].contains(entry.id.rawValue) || entry.type == .claudeCodeSubscription || entry.type == .chatGPTSubscription
     }
 }
 

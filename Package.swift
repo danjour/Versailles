@@ -129,12 +129,12 @@ let hasDesktopLibraries = ["glib-2.0/gio/gio.h", "libsecret-1/libsecret/secret.h
 }
 // The parts of the Windows layer that say nothing of Windows but its name (`LinuxSharedNames.swift`).
 let sharedWithWindows = [
-    "CalledVoiceIO", "NameListening", "OpenConversation", "SettingsPage", "SoundOfTheName", "WindowsAudio", "WindowsOverlay", "WindowsParakeet", "WindowsProviderForm",
+    "CalledVoiceIO", "ChatGPTLogin", "NameListening", "OpenConversation", "SettingsPage", "SoundOfTheName", "WindowsAudio", "WindowsOverlay", "WindowsParakeet", "WindowsProviderForm",
     "WindowsSessionAssembly", "WindowsSettings", "WindowsSharedSupport", "WindowsTextInserter", "WindowsVoiceModels",
 ].map { "VersaillesWindows/\($0).swift" }
 // And of the Mac layer, with the calls of Apple's Accelerate they make done by a small one of our own.
 let sharedHere = sharedWithWindows + ["CleanSpeech", "EchoCanceller", "NearbyVoice", "PlayedSilence", "VoiceEvidence"].map { "VersaillesMac/Audio/\($0).swift" }
-let sharedTests = ["CalledVoiceIO", "NameListening", "SoundOfTheName", "WindowsAudio", "WindowsInvokedRouter", "WindowsParakeet", "WindowsSessionParity", "WindowsSettings", "WindowsVoiceModels"].map { "VersaillesWindowsTests/\($0)Tests.swift" }
+let sharedTests = ["CalledVoiceIO", "ChatGPTLogin", "NameListening", "SoundOfTheName", "WindowsAudio", "WindowsInvokedRouter", "WindowsParakeet", "WindowsSessionParity", "WindowsSettings", "WindowsVoiceModels"].map { "VersaillesWindowsTests/\($0)Tests.swift" }
     + ["CleanSpeech", "EchoCanceller", "NearbyVoice", "VoiceEvidence"].map { "VersaillesMacTests/Audio/\($0)Tests.swift" }
     + ["VersaillesMacTests/Accessibility/SettledHitTestTests.swift", "VersaillesMacTests/AppShell/HumanOverlayTests.swift"]
 if hasDesktopLibraries {
