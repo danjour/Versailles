@@ -235,15 +235,16 @@ final class LoopbackAuthListener: @unchecked Sendable {
         #endif
         let socketFD = socket(AF_INET, Self.streamType, 0)
         guard socketFD != Self.invalidFD else { throw ChatGPTSignInError.callbackUnavailable }
-        var yes: Int32 = 1
         #if os(Windows)
-        _ = withUnsafePointer(to: &yes) { pointer in
+        // The port is ephemeral; without this another local process could bind it too and get the callback.
+        // `SO_EXCLUSIVEADDRUSE` is `(int)(~SO_REUSEADDR)` in WinSock2.h; the macro itself is not importable.
+        var exclusive: Int32 = 1
+        let exclusiveAddressUse = ~Int32(SO_REUSEADDR)
+        _ = withUnsafePointer(to: &exclusive) { pointer in
             pointer.withMemoryRebound(to: CChar.self, capacity: MemoryLayout<Int32>.size) { rebound in
-                setsockopt(socketFD, SOL_SOCKET, SO_REUSEADDR, rebound, socklen_t(MemoryLayout<Int32>.size))
+                setsockopt(socketFD, SOL_SOCKET, exclusiveAddressUse, rebound, socklen_t(MemoryLayout<Int32>.size))
             }
         }
-        #else
-        _ = setsockopt(socketFD, SOL_SOCKET, SO_REUSEADDR, &yes, socklen_t(MemoryLayout<Int32>.size))
         #endif
         var address = Self.loopbackAddress(port: 0)
         let bound = withUnsafePointer(to: &address) { pointer in

@@ -136,6 +136,7 @@ Um teste do `VersaillesRuntimeTests` que grava um ajuste e o lê em seguida pode
 ## O que ainda falta
 
 - Provar quem falou em toda frase curta dita por cima de um filme com falas: algumas ficam em dúvida e são ignoradas na conversa aberta. Chamar pelo nome resolve. Tudo isso foi medido numa sala simulada, não com caixa de som e microfone de verdade.
+- O login real da conta do ChatGPT (`auth.openai.com` com o retorno de um navegador de verdade em 127.0.0.1) ainda não rodou: os testes cobrem o listener, o PKCE, o RS256 com vetor do OpenSSL e o transporte falso. Falta Eduardo tentar “Entrar com ChatGPT” uma vez no Windows e uma vez no Linux.
 - O que o Mac tem e aqui ainda não, no Windows também:
   - segurar o atalho para falar, com os pedidos feitos enquanto a pessoa ainda fala, e segurá-lo para responder a uma pergunta;
   - “Reduzir ruído”, que no Mac é o processamento de voz do sistema, sem equivalente aqui; atualizações e “Relatar um problema”, que dependem de uma versão publicada.
