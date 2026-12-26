@@ -101,6 +101,7 @@ O Hyprland 0.57 roda sem tela com um dispositivo DRM que aceite alocar memória,
 - **Voz das respostas.** Sem nada baixado, fala o eSpeak NG do Ubuntu. Com a “Voz natural” dos Ajustes, falam duas vozes do Piper (Cadu em português, Norman em inglês), uma frase por vez, em uns 0,25 s cada (`LinuxAnswerVoice`). O eSpeak só escreve como as palavras soam, como programa à parte, porque a licença dele é GPL. Quem faz o som é o ONNX Runtime que já vem com o motor da escuta, chamado direto (`piper.c`).
 - **Por que não o Piper do sherpa-onnx.** Ele corta o primeiro som de cada frase (“Versalhes” saía “Era Salles”), porque esquece a pausa depois da marca de começo. E os dados de pronúncia do eSpeak do Ubuntu são mais velhos que os do treino: com eles o reconhecedor errava 28 palavras em 276, e com os do pacote `piper-tts` erra 6. Por isso o download traz esses dados.
 - **Chamar pelo nome.** `NameListening` é o `WakeListener` do Mac com o microfone daqui. Parado, só mede o volume (1% de um núcleo); o modelo só lê quando alguém fala. Fecha com a tela bloqueada e nunca usa um reconhecedor de fora.
+- **Palavras em dúvida.** Uma frase curta dita logo depois de uma resposta, que não é pedido nem conversa com quem está perto, vai ao modelo com o que foi dito e respondido antes (`RecentConversation.mayGoOn`), sem imagem. O modelo diz se é para o assistente; se disser que não, fica em silêncio, como no Mac (`Transcript.goesOn = .perhaps`). Só com um modelo de texto em uso, e nunca palavras da caixa de som.
 - **O nome pelo som.** `SoundOfTheName` faz em C as contas da rede do Mac (`docs/pesquisa/som-do-nome.md`), com os mesmos pesos e limites. Com cinco vozes naturais, 192 de 234 chamadas foram ouvidas; só pelo texto eram 118. Enquanto algo toca, uma chamada só pelo som precisa da prova de que foi uma pessoa.
 - **O som do próprio computador.** Enquanto algo toca numa caixa de som, `audio.c` ouve também a saída padrão, e `PlayedSound` tira esse som do microfone. Um aviso do servidor de som diz quando começa e quando para; com fone ou em silêncio, nada é aberto. As contas são as do Mac: `EchoCanceller`, `CleanSpeech`, `VoiceEvidence`, `PlayedSilence` e `NearbyVoice` compilam aqui sem mudança, sobre um módulo `Accelerate` nosso com as poucas funções que eles chamam.
 - **Quem falou.** Primeiro pelo som, como no Mac. Sem certeza, o mesmo modelo lê o que tocou, e `PlayedWords` compara as palavras e o ritmo. Mais rígido que no Mac: o ritmo conta também quando não se leu nada do que tocou. O que veio da caixa de som é ignorado; o que ficou em dúvida segue a regra de quando há som tocando.
@@ -108,6 +109,13 @@ O Hyprland 0.57 roda sem tela com um dispositivo DRM que aceite alocar memória,
 - **O que vem antes da voz** não é lido (`ParakeetOpening.beforeTheVoice`): numa conversa aberta eram até 13 s de resto de filme junto com o pedido.
 - **Sem segunda leitura.** O `SecondReader` do Mac relê com o modelo escolhido o que o reconhecedor da Apple escreveu. Aqui é o próprio modelo que ouve desde o nome.
 - **Durante um pedido** feito pela voz, `StopOnlyListener` escuta só o que o interrompe e a resposta de uma pergunta.
+
+## Ajustes
+
+As nove seções são as do Windows, num processo à parte (`settings.js`). O que é do Linux:
+
+- **“Acionar pela voz”.** A chave, as frases e a sensibilidade. Com um modelo deste computador em uso, “Testar a voz” liga o teste: mostra o microfone, as palavras e o nome enquanto a pessoa fala, e nada é executado (`WakeVoiceTest`, `NameListening.setTesting`). Ao fechar a janela ou depois de um minuto, o teste acaba. Sem o dicionário ortográfico do sistema não há sugestão de contar uma forma escrita errada do nome como outra chave.
+- **“Usar só o modo local, sem internet”.** Os provedores de decisão e de texto saem da sessão; os de voz continuam (são escolhidos à parte). Os provedores continuam guardados no arquivo para quando a chave for desligada. Com um provedor de decisão configurado, o pedido que precisa de um modelo responde que o modo local só faz comandos simples; sem nenhum, responde que falta a chave de decisão.
 
 ## Protocolo da extensão
 
@@ -128,9 +136,8 @@ Um teste do `VersaillesRuntimeTests` que grava um ajuste e o lê em seguida pode
 - Provar quem falou em toda frase curta dita por cima de um filme com falas: algumas ficam em dúvida e são ignoradas na conversa aberta. Chamar pelo nome resolve. Tudo isso foi medido numa sala simulada, não com caixa de som e microfone de verdade.
 - O que o Mac tem e aqui ainda não, no Windows também:
   - segurar o atalho para falar, com os pedidos feitos enquanto a pessoa ainda fala, e segurá-lo para responder a uma pergunta;
-  - na conversa aberta, mandar ao modelo as palavras que podem ser para ele (`mayGoOn`). Aqui elas são ignoradas;
-  - vários provedores em ordem, com o seguinte no lugar de um que falha, e a entrada com a conta do ChatGPT;
-  - nos Ajustes: “Usar só o modo local”, o teste de chamar pelo nome, “Reduzir ruído”, atualizações e “Relatar um problema”. Os dois últimos dependem de uma versão publicada.
+  - vários provedores nos Ajustes: a sessão já usa o seguinte quando o primeiro falha (`GeneratorFallback`), mas a janela ainda edita um provedor só, e falta a entrada com a conta do ChatGPT;
+  - “Reduzir ruído”, que no Mac é o processamento de voz do sistema, sem equivalente aqui; atualizações e “Relatar um problema”, que dependem de uma versão publicada.
 - No Hyprland:
   - provar numa máquina com Omarchy de verdade. Tudo foi medido no Hyprland 0.57.2 do Arch, sem tela e sem placa de vídeo, com as partes do Omarchy que importam imitadas;
   - configuração no formato antigo (`hyprland.conf`), que o 0.57 deixou de aceitar pelo socket;

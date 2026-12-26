@@ -190,6 +190,19 @@ private extension SettingsLine {
         #expect(try UserDefaults.written(bench.suite)[ListeningVolume.Record.key] == nil)
     }
 
+    @Test func localModeIsRememberedAndRebuildsTheSession() async throws {
+        let bench = try Bench()
+        defer { bench.end() }
+        await bench.settings.show(welcome: false)
+        #expect(await bench.settings.lines.contains(.toggle("provider.localOnly", false)))
+        _ = bench.asked.take()
+        await bench.take("provider.localOnly\t1")
+        #expect(bench.defaults.bool(forKey: WindowsSessionAssembly.localOnlyDefaultsKey))
+        #expect(bench.asked.take().contains("session"))
+        #expect(await bench.settings.lines.contains(.toggle("provider.localOnly", true)))
+        #expect(try (UserDefaults.written(bench.suite)[WindowsSessionAssembly.localOnlyDefaultsKey] as? Bool) == true)
+    }
+
     @Test func restoringPutsTheQuestionsBack() async throws {
         let bench = try Bench()
         defer { bench.end() }
@@ -351,6 +364,41 @@ private extension SettingsLine {
         #expect(bench.asked.take() == ["open - false"] + Array(repeating: "voice", count: 5), "the session goes on")
         #endif
     }
+
+    #if os(Linux)
+    /// "Testar a voz": the microphone, the words and the name are shown while the test listens, and nothing is carried out.
+    @Test func theTestOfTheNameShowsWhatIsHeardAndNothingIsDone() async throws {
+        let (reports, report) = AsyncStream<WakeHearingReport>.makeStream()
+        let (updates, update) = AsyncStream<String>.makeStream()
+        let asked = Asked()
+        let bench = try Bench { outside in
+            outside.wakeHearing = { reports }
+            outside.setWakeTest = { asked.note("test \($0)") }
+            outside.update = { update.yield($0) }
+        }
+        defer { bench.end() }
+        try bench.voice.pretendToHave(.parakeet)
+        await bench.take("wake.enabled\t1", "wake.phrases\tVersailles")
+        _ = bench.asked.take()
+        #expect(await bench.settings.lines.contains(.button("wake.test", "Testar")))
+        await bench.take("wake.test\t")
+        #expect(asked.take() == ["test true"])
+        #expect(await bench.settings.lines.contains(.button("wake.test", "Encerrar")))
+        report.yield(.init(hearing: .voice(level: 0.3), minimumLevel: 0.02))
+        report.yield(.init(hearing: .words("Versailles, que horas são?"), minimumLevel: 0.02))
+        var latest = ""
+        for await lines in updates where lines.contains("Reconheci a chamada") { latest = lines; break }
+        #expect(latest.contains("Ouvindo a sua voz") && latest.contains("Versailles, que horas são?"))
+        await bench.take("wake.test\t")
+        #expect(asked.take() == ["test false"])
+        #expect(await bench.settings.lines.contains(.button("wake.test", "Testar")))
+        // Closing the window stops the test too.
+        await bench.take("wake.test\t")
+        _ = asked.take()
+        await bench.take("window.closed\t")
+        #expect(asked.take() == ["test false"])
+    }
+    #endif
 
     /// With a request under way, the model it uses takes long to leave. The window goes on.
     @Test func nothingInTheWindowWaitsForAVoiceThatIsLeaving() async throws {
@@ -931,7 +979,10 @@ private extension SettingsLine {
         await bench.take(change)
         provider.answer.yield(true)
         await test?.value
-        #expect(!shown.take().contains { $0.contains("unciona") })
+        // The answer of a test is a status line; the page's own texts may say "funcionam".
+        #expect(!shown.take().contains { text in
+            text.split(separator: "\n").contains { $0.hasPrefix("status\t") && $0.contains("unciona") }
+        })
         #expect(await bench.settings.test == nil)
     }
 }

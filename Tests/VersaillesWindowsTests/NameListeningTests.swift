@@ -80,6 +80,23 @@ struct NameListeningTests {
         #expect(room.state.opened == 1)
     }
 
+    /// The test of Settings hears the words and the name, and nothing is carried out.
+    @Test func theTestHearsTheNameAndOpensNothing() async throws {
+        let room = Room(hears: "Versailles, abre a calculadora")
+        await room.names.personReturned()
+        await room.until { $0.isOpen }
+        await room.names.setTesting(true)
+        // The listener says it listens for the test before any word.
+        await room.until { $0.heard.contains { $0.hearing == .quiet } }
+        room.speak()
+        await room.until { $0.heard.contains { if case .words = $0.hearing { true } else { false } } }
+        await room.until { $0.sessionsOver > 0 }
+        #expect(room.state.calls.isEmpty, "a call during the test opens nothing")
+        #expect(room.state.heard.contains { if case let .words(text) = $0.hearing { text.contains("Versailles") } else { false } })
+        await room.names.setTesting(false)
+        await room.names.stop()
+    }
+
     @Test func aRequestByTheShortcutTakesTheMicrophone() async {
         let room = Room(hears: "")
         await room.names.personReturned()
@@ -127,6 +144,7 @@ private final class Room: @unchecked Sendable {
         var isOn = true, hasModel = true, hasMicrophone = true, isBusy = false
         var isOpen = false, opened = 0, sessionsOver = 0
         var calls: [WakeActivation] = [], waits: [Int] = []
+        var heard: [WakeHearingReport] = []
     }
     static let format = AudioFormat(sampleRate: 16_000, channelCount: 1, encoding: .pcmInt16)
     private let lock = NSLock()
@@ -153,6 +171,7 @@ private final class Room: @unchecked Sendable {
         app.whoSaid = { _ in who }
         app.nameSound = nameScore.map(SameScore.init)
         app.actsAtOnce = { $0.hasPrefix("abre ") }
+        app.hearing = { [self] hearing, minimum in change { $0.heard.append(.init(hearing: hearing, minimumLevel: minimum)) } }
         app.sleep = { [self] time in
             if time >= .seconds(5) { change { $0.waits.append(Int(time.components.seconds)) } }
             await Task.yield()

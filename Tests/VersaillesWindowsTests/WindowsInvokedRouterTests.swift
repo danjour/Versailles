@@ -51,6 +51,25 @@ import VersaillesTestSupport
         #expect(steps.isEmpty && reply == nil)
     }
 
+    /// Words nobody asked for but that may go on with the last exchange (`Transcript.goesOn`): when the model says they are
+    /// not for the assistant, they end in silence, never in a spoken reply.
+    @Test("words in doubt refused by the model end in silence")
+    func inDoubtRefusedIsSilent() async throws {
+        let now = Date(timeIntervalSince1970: 0)
+        func transcript(_ goesOn: GoingOn?) -> Transcript {
+            var heard = Transcript(id: UUID(), text: "e depois ela disse que vinha jantar", isFinal: true, locale: "pt-BR",
+                                   startedAt: now, updatedAt: now, providerID: "windows-parakeet", origin: .openMicrophone)
+            heard.goesOn = goesOn
+            return heard
+        }
+        let context = RoutingContext(snapshot: Self.screen, sessionOpen: true)
+        // Without a text model the engine refuses words in doubt at once, and nothing is said of them.
+        let inDoubt = try await router().route(transcript: transcript(.perhaps), context: context)
+        guard case .ignore = inDoubt else { Issue.record("words in doubt answered: \(inDoubt)"); return }
+        let surely = try await router().route(transcript: transcript(.surely), context: context)
+        guard case .local = surely else { Issue.record("a request set aside was met with silence"); return }
+    }
+
     @Test("What is told names what there is on this system")
     func namesWhatThereIs() {
         #expect(WindowsOverlay.asCalledHere("Conecte um em Ajustes › Provedores.") == "Conecte um em Configurações › Provedores.")

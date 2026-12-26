@@ -139,6 +139,37 @@ struct CalledVoiceIOTests {
         guard case let .transcript(heard)? = await events.next() else { Issue.record("no transcript"); return }
         #expect(heard.conversation == .playing)
     }
+
+    @Test("words that ask for nothing go to the model when they may go on with the last exchange",
+          arguments: [nil, MeasuredVoice.room] as [MeasuredVoice?])
+    func wordsInDoubtGoOn(who: MeasuredVoice?) async throws {
+        let source = Source()
+        let voice = CalledVoiceIO(source, soundPlaying: { who != nil }, isRequest: { _, _ in false }, measure: { _ in who },
+                                  mayGoOn: { $0 == "alinha à direita" })
+        var events = voice.events.makeAsyncIterator()
+        voice.goOn()
+        try await voice.startListening(locale: "pt-BR", format: format)
+        source.say("e depois ela disse que vinha jantar")
+        source.say("alinha à direita")
+        source.input.finish()
+        guard case let .transcript(heard)? = await events.next() else { Issue.record("no transcript"); return }
+        #expect(heard.text == "alinha à direita" && heard.goesOn == .perhaps && !heard.isJudgedRequest)
+    }
+
+    @Test("over what the computer plays, words in doubt are nobody's")
+    func wordsInDoubtNeverOverSound() async throws {
+        let source = Source()
+        let voice = CalledVoiceIO(source, soundPlaying: { true }, isRequest: { words, _ in words == "abre o navegador" },
+                                  mayGoOn: { _ in true })
+        var events = voice.events.makeAsyncIterator()
+        voice.goOn()
+        try await voice.startListening(locale: "pt-BR", format: format)
+        source.say("alinha à direita")
+        source.say("abre o navegador")
+        source.input.finish()
+        guard case let .transcript(heard)? = await events.next() else { Issue.record("no transcript"); return }
+        #expect(heard.text == "abre o navegador" && heard.goesOn == nil)
+    }
 }
 
 private final class Flag: @unchecked Sendable {

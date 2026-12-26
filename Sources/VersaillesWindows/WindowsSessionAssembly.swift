@@ -234,6 +234,8 @@ struct WindowsInvokedRouter: TurnRouter, DirectTextWriting, EarlyRoundPlanning, 
         case let .steps(steps, _, .decision): return .decision(steps: steps)
         case let .planned(stream, _): return .planner(stream: stream)
         case let .unableToDecide(message, _): return .local(steps: [], spokenReply: message)
+        // Words nobody said were for the assistant, refused by the model: silence, as on the Mac.
+        case .ignored where transcript.goesOn == .perhaps: return .ignore
         // The person invoked the assistant on purpose: a request set aside is
         // answered, never met with silence.
         case .ignored: return .local(steps: [], spokenReply: setAsideReply(transcript, context: context, snapshot: snapshot))
@@ -307,6 +309,24 @@ public final class WindowsSessionAssembly: @unchecked Sendable {
 
     /// `UserDefaults` key mirroring the settings window's silent-mode toggle.
     public static let silentModeDefaultsKey = "Versailles.silentMode"
+    /// `UserDefaults` key of "Usar só o modo local, sem internet": the app only uses the commands of the grammar.
+    public static let localOnlyDefaultsKey = "Versailles.fastPathOnly"
+
+    static func isLocalOnly(in defaults: UserDefaults = .standard) -> Bool { defaults.bool(forKey: localOnlyDefaultsKey) }
+
+    /// The providers the session may use: in local mode only those of the voice, which are chosen apart
+    /// (`SpokenMessages.localModeOnly`). The decision and text providers in the file stay as they are.
+    static func activeProviders(_ configuration: ProvidersConfiguration, localOnly: Bool) -> ProvidersConfiguration {
+        guard localOnly else { return configuration }
+        var active = configuration
+        active.providers.removeAll { $0.functionGroup != .voice }
+        return active
+    }
+
+    /// Why no decision was made: there is no key, or the person chose local mode and has one.
+    static func decisionProblem(localOnly: Bool, hasDecisionProvider: Bool) -> SpokenMessages.DecisionProblem {
+        localOnly && hasDecisionProvider ? .localMode : .notConfigured
+    }
 
     private let includeConsoleHostsAsOwn: Bool
     let secrets: any SecretStore
@@ -326,6 +346,8 @@ public final class WindowsSessionAssembly: @unchecked Sendable {
     private var stopListener: StopOnlyListener?
     /// Listens for the name between requests. Nil with nothing on the screen to show it.
     private(set) var names: NameListening?
+    /// What the name listening hears while the test of Settings is on.
+    private let wakeHearing = WakeHearingBroadcast()
     /// Another folder in the tests that start it: the person's model would take seconds to load, and be cut in the middle.
     var voiceModels = WindowsVoiceModels()
     #if os(Linux)
@@ -336,6 +358,8 @@ public final class WindowsSessionAssembly: @unchecked Sendable {
     let answerVoices: WindowsVoiceModels? = nil
     #endif
     private var fastPath: FastPathEngine?
+    /// A text model is in use: words in doubt may be sent to it (`RecentConversation.mayGoOn`).
+    private var hasTextModel = false
     private var readingApplications: Task<Void, Never>?
     private var lastReading: ContinuousClock.Instant?
     private var rebuilding: Task<Void, Never>?
@@ -432,8 +456,16 @@ public final class WindowsSessionAssembly: @unchecked Sendable {
             hide: { [weak self] in Task { if await self?.currentSession()?.state == .idle { uiHost.overlayHide() } } },
             open: { [weak self] in await self?.called($0) ?? false },
             isResting: { [weak self] in await self?.isResting() ?? true },
+            hearing: { [wakeHearing] hearing, minimumLevel in wakeHearing.send(.init(hearing: hearing, minimumLevel: minimumLevel)) },
             requestMicrophoneOpened: { [microphone] in for await _ in microphone.level { return } }), tail: tail)
     }
+
+    /// The test of Settings is on screen: the microphone listens for the name, what it hears is told back, and nothing is
+    /// carried out (`WakeVoiceTest`).
+    func setWakeTest(_ on: Bool) async { await names?.setTesting(on) }
+
+    /// What the name listening hears while the test is on: quiet, a voice, the words, or the words set aside.
+    func wakeTestHearing() -> AsyncStream<WakeHearingReport> { wakeHearing.subscribe() }
 
     /// Which programs there are, with the apps of the Store: over half a second, so it is done on the side. At the start, and
     /// again when a name is not found, for what was installed meanwhile: at most every 5 s, as on the Mac.
@@ -530,6 +562,13 @@ public final class WindowsSessionAssembly: @unchecked Sendable {
             volume: { [listeningVolume] in $0 ? listeningVolume.listeningBegan() : listeningVolume.listeningEnded() })
     }
 
+    /// Whether words that are no request may still go on with the last exchange: only the model tells, so only with a text
+    /// model in use (`RecentConversation.mayGoOn`).
+    func mayGoOn(_ words: String) -> Bool {
+        guard stateLock.withLock({ hasTextModel }) else { return false }
+        return recentRequest.conversation.mayGoOn(words, locale: Self.speechLocale())
+    }
+
     /// Whether words heard after the request, in the microphone still open, are for the assistant: the Mac's own rule,
     /// given what was just said, answered and asked back.
     func isForTheConversation(_ words: String, soundPlaying: Bool) -> Bool {
@@ -592,6 +631,7 @@ public final class WindowsSessionAssembly: @unchecked Sendable {
             },
             measure: { [weak self] in await self?.whoSaid($0.text, at: $0.wordTimes) },
             isItsTargetHere: { [weak self] in await self?.hasItsTarget($0, measured: $1) == true },
+            mayGoOn: { [weak self] words in self?.mayGoOn(words) ?? false },
             wordsCount: { [uiHost] in uiHost?.invocationGivesWay() ?? true })
         // While a request runs, the same microphone hears only what stops it, and over a question its answer. Only with a
         // recognizer on this computer: nobody asked for that sound to go anywhere.
@@ -655,7 +695,7 @@ public final class WindowsSessionAssembly: @unchecked Sendable {
                 configuration.providers[index].options["prompt"] = hint
             }
         }
-        let result = await factory.build(configuration: configuration)
+        let result = await factory.build(configuration: Self.activeProviders(configuration, localOnly: Self.isLocalOnly()))
         for issue in result.issues {
             WindowsTrace.log("provider \(issue.providerID.rawValue): \(issue.kind.rawValue) \(issue.message)")
         }
@@ -747,6 +787,7 @@ public final class WindowsSessionAssembly: @unchecked Sendable {
         let decision = await registry.decisionProvider(requiring: [.decisionChoice, .decisionNoul])
         let generators = await registry.generatorProviders(requiring: [.textGeneration, .streamingOutput])
         let generator = GeneratorFallback.make(generators)
+        stateLock.withLock { hasTextModel = generator != nil }
         // Internal switch, off by default: with no text model the Jev steps
         // the request over options built from the screen.
         let jevOnly = decision.flatMap { provider -> JevOnlyPlanner? in
@@ -770,6 +811,12 @@ public final class WindowsSessionAssembly: @unchecked Sendable {
             planParser: StreamingPlanParser(configuration: StreamingPlanParserConfiguration(isWindows: true)),
             jevOnly: jevOnly
         )
+        let localOnly = Self.isLocalOnly()
+        engine.missingDecision = Self.decisionProblem(
+            localOnly: localOnly,
+            hasDecisionProvider: ((try? configurationStore.load()) ?? ProvidersConfiguration()).providers.contains {
+                $0.enabled && $0.functionGroup == .decision
+            })
         engine.onPlannerCall = { report in WindowsTrace.log(report.logLine) }
         engine.onDecisionCall = { report in WindowsTrace.log(report.logLine) }
         engine.onSpeculation = { event in WindowsTrace.log(event.logLine) }

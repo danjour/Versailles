@@ -21,6 +21,9 @@ final class CalledVoiceIO: VoiceIO, @unchecked Sendable {
     private let measure: @Sendable (Transcript) async -> MeasuredVoice?
     /// Whether what an order is about is on this computer (`TargetHere`), for one that sound proves neither way.
     private let isItsTargetHere: @Sendable (_ words: String, MeasuredVoice) async -> Bool
+    /// Whether words that are no request may still go on with the last exchange (`RecentConversation.mayGoOn`): the model then
+    /// says whom they are for. Only asked of words the person said, never of the loudspeaker's.
+    private let mayGoOn: @Sendable (_ words: String) async -> Bool
     /// Before the session gets words. False: the person types instead.
     private let wordsCount: @Sendable () -> Bool
     private let names: @Sendable () -> [String]
@@ -38,6 +41,7 @@ final class CalledVoiceIO: VoiceIO, @unchecked Sendable {
          isRequest: @escaping @Sendable (_ words: String, _ soundPlaying: Bool) async -> Bool = { _, _ in true },
          measure: @escaping @Sendable (Transcript) async -> MeasuredVoice? = { _ in nil },
          isItsTargetHere: @escaping @Sendable (_ words: String, MeasuredVoice) async -> Bool = { _, _ in false },
+         mayGoOn: @escaping @Sendable (_ words: String) async -> Bool = { _ in false },
          wordsCount: @escaping @Sendable () -> Bool = { true },
          names: @escaping @Sendable () -> [String] = { WakeSettings.load().phrases }) {
         self.base = base
@@ -45,6 +49,7 @@ final class CalledVoiceIO: VoiceIO, @unchecked Sendable {
         self.isRequest = isRequest
         self.measure = measure
         self.isItsTargetHere = isItsTargetHere
+        self.mayGoOn = mayGoOn
         self.wordsCount = wordsCount
         self.names = names
     }
@@ -141,12 +146,20 @@ final class CalledVoiceIO: VoiceIO, @unchecked Sendable {
         var isAsked = false
         if transcript.measured != .loudspeaker { isAsked = await isRequest(heard.text, playing && transcript.measured?.isSomebodyNear != true) }
         if !isAsked, await hasItsTarget(transcript) { (isAsked, transcript.isJudgedRequest) = (true, true) }
+        // Words that say nothing of whom they are for may still go on with the last exchange: the model tells, and may answer
+        // that they are not for the assistant (`Transcript.goesOn`). Said by the loudspeaker, they are nobody's.
+        var isInDoubt = false
+        if !isAsked, transcript.measured != .loudspeaker, !playing || transcript.measured?.isSomebodyNear == true,
+           await mayGoOn(heard.text) {
+            (isAsked, isInDoubt) = (true, true)
+        }
         guard isAsked else {
             WindowsTrace.log("conversation: not a request, ignored chars=\(heard.text.count) sound=\(playing) said=\(transcript.measured?.rawValue ?? "?")")
             return nil
         }
+        if isInDoubt { transcript.goesOn = .perhaps }
         transcript.conversation = playing && transcript.measured != .silence ? .playing : .silence
-        if transcript.measured == .room { transcript.isJudgedRequest = true }
+        if transcript.measured == .room, transcript.goesOn == nil { transcript.isJudgedRequest = true }
         return transcript
     }
 

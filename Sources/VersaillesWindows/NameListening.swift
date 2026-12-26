@@ -4,6 +4,38 @@ import VersaillesCore
 import VersaillesPlatform
 import VersaillesRuntime
 
+/// What the microphone hears while the test of Settings is on: the level a voice must pass, and what came of it.
+struct WakeHearingReport: Equatable, Sendable {
+    var hearing: WakeHearing
+    var minimumLevel: Float?
+}
+
+/// The test of Settings is on, for whoever asks without waiting on the actor.
+private final class TestingFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var on = false
+    var value: Bool { lock.withLock { on } }
+    func set(_ value: Bool) { lock.withLock { on = value } }
+}
+
+/// What the wake test hears, from the one listener of the name to Settings.
+final class WakeHearingBroadcast: @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuations: [Foundation.UUID: AsyncStream<WakeHearingReport>.Continuation] = [:]
+
+    func subscribe() -> AsyncStream<WakeHearingReport> {
+        AsyncStream { continuation in
+            let id = Foundation.UUID()
+            continuation.onTermination = { [weak self] _ in self?.lock.withLock { _ = self?.continuations.removeValue(forKey: id) } }
+            lock.withLock { continuations[id] = continuation }
+        }
+    }
+
+    func send(_ report: WakeHearingReport) {
+        for continuation in lock.withLock({ Array(continuations.values) }) { continuation.yield(report) }
+    }
+}
+
 /// "Versailles, abre o YouTube" with no key pressed, off until the person turns it on: the Mac's `WakeController` in small, over
 /// the same `WakeListener`. The microphone is open while nothing else goes on, and what it hears is read only by the model on
 /// this computer. The window after a request is not here: the session's own conversation has it (`OpenConversation`).
@@ -30,6 +62,8 @@ actor NameListening {
         var open: @Sendable (WakeActivation) async -> Bool
         /// Nothing asked is being done or heard.
         var isResting: @Sendable () async -> Bool
+        /// What the microphone hears while the test of Settings is on, and the level a voice must pass.
+        var hearing: @Sendable (_ hearing: WakeHearing, _ minimumLevel: Float?) -> Void = { _, _ in }
         /// The microphone of the request gives sound: until then the one of the name stays open.
         var requestMicrophoneOpened: @Sendable () async -> Void = {}
         var sleep: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
@@ -42,6 +76,8 @@ actor NameListening {
 
     private let app: App
     private let tail: MicrophoneTail
+    /// The test of Settings is on: what is heard is told back, and nothing is done with it.
+    private nonisolated let testing = TestingFlag()
     private var listener: WakeListener?, locale = ""
     /// Until the app says that there is somebody, and where to show that it listens.
     private var isAway = true, isBusy = false
@@ -71,6 +107,24 @@ actor NameListening {
     /// The screen locked: nothing is heard behind it.
     func personLeft() { isAway = true; apply() }
     func personReturned() { isAway = false; apply() }
+
+    /// The test of Settings is on screen: the microphone listens, what is heard is told back, and nothing is carried out.
+    func setTesting(_ on: Bool) async {
+        testing.set(on)
+        if on {
+            enqueue { names in
+                await names.reconcile()
+                await names.listener?.setTesting(true)
+            }
+        } else {
+            enqueue { names in
+                await names.listener?.setTesting(false)
+                names.app.hide()
+            }
+        }
+    }
+
+    private func heard(_ hearing: WakeHearing, minimumLevel: Float?) { app.hearing(hearing, minimumLevel) }
 
     /// Closes everything.
     func stop() async {
@@ -193,6 +247,12 @@ actor NameListening {
         WindowsTrace.log("name: called words=\(call.request?.split(separator: " ").count ?? 0) sound=\(call.soundWhileSaid.map(String.init) ?? "?") written=\(!call.isByTheSound)")
         isBusy = true
         ending?.cancel()
+        // Only the test: the words are on the screen already, and nothing is done with them.
+        if testing.value {
+            if call.phrase == nil, !call.isByTheSound, let request = call.request { heard(.setAside(request, .nameNotRecognized), minimumLevel: nil) }
+            rests()
+            return
+        }
         // The listener goes on without waiting for the request.
         Task { [app] in
             var call = call
@@ -207,10 +267,20 @@ actor NameListening {
     private struct Handler: WakeActivationHandler {
         weak var names: NameListening?
 
-        func prepareVoiceMode(_ call: WakeActivation) async { names?.app.show(call.request) }
-        func dismissPreparedVoiceMode() async { names?.app.hide() }
-        func voiceLevelChanged(_ level: Float) { names?.app.level(level) }
+        func prepareVoiceMode(_ call: WakeActivation) async {
+            guard names?.testing.value != true else { return }
+            names?.app.show(call.request)
+        }
+        func dismissPreparedVoiceMode() async {
+            guard names?.testing.value != true else { return }
+            names?.app.hide()
+        }
+        func voiceLevelChanged(_ level: Float) {
+            guard names?.testing.value != true else { return }
+            names?.app.level(level)
+        }
         func openVoiceMode(_ activation: WakeActivation) async { await names?.called(activation) }
+        func hearingChanged(_ hearing: WakeHearing, minimumLevel: Float?) async { await names?.heard(hearing, minimumLevel: minimumLevel) }
         func followUpWindowChanged(isOpen _: Bool, until _: ContinuousClock.Instant?) async {}
     }
 }

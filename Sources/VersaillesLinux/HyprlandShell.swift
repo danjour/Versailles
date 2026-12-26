@@ -418,7 +418,8 @@ final class HyprlandShell: ShellBackend, @unchecked Sendable {
         let hyprland = try opened()
         guard let wanted = Hyprland.keys(accelerator, named: { character in
             var name = [CChar](repeating: 0, count: 64)
-            return versailles_hyprland_key_name(0, character, &name, name.count) != 0 ? String(cString: name) : nil
+            guard versailles_hyprland_key_name(0, character, &name, name.count) != 0 else { return nil }
+            return String(decoding: name.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
         }) else { return false }
         let binds = try JSONDecoder().decode([Hyprland.Bind].self, from: hyprland.ask("j/binds"))
         guard !Hyprland.isTaken(wanted.key, wanted.modifiers, by: binds) else { return false }

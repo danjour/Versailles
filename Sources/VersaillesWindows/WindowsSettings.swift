@@ -29,6 +29,10 @@ public actor WindowsSettings {
         var setSilent: @Sendable (Bool) async -> Void = { _ in }
         /// The voice that stays loaded, or the listening for the name.
         var voiceSettingsChanged: @Sendable () async -> Void = {}
+        /// The test of calling by name: the microphone listens, what it hears is told back, and nothing is carried out.
+        var setWakeTest: @Sendable (_ on: Bool) async -> Void = { _ in }
+        /// What the name listening hears while the test is on.
+        var wakeHearing: @Sendable () -> AsyncStream<WakeHearingReport> = { AsyncStream { $0.finish() } }
         /// False when another program has it: the one before stays.
         var setShortcut: @Sendable (WindowsShortcut, _ name: String) -> Bool = { _, _ in true }
         var test: @Sendable (ConfiguredProvider) async -> ProviderConnectionReport
@@ -69,6 +73,14 @@ public actor WindowsSettings {
     /// The one in force, and why the last one recorded is not.
     private var shortcut: WindowsShortcut?, shortcutProblem: String?
 
+    /// One run of the test of calling by name (`WakeVoiceTest`).
+    private struct WakeTestRun {
+        var isTesting = false
+        var test = WakeVoiceTest()
+    }
+    private var wakeTest = WakeTestRun()
+    private var wakeTestTimer: Task<Void, Never>?
+
     /// `settings`: a suite of its own instead of the app's, in tests.
     init(store: ConfigurationStore, secrets: any SecretStore, voice: WindowsVoiceModels, answers: WindowsVoiceModels? = nil, outside: Outside, settings: String? = nil,
          languages: [String] = Locale.preferredLanguages) {
@@ -85,6 +97,11 @@ public actor WindowsSettings {
                 case .voice: await self?.lookAtVoice()
                 }
             }
+        }
+        // What the name listening hears while the test is on, one after another, in the order it was heard.
+        let wakeHearing = outside.wakeHearing
+        Task { [weak self] in
+            for await report in wakeHearing() { await self?.hearForWakeTest(report) }
         }
     }
 
@@ -103,6 +120,8 @@ public actor WindowsSettings {
             acceptsClaudeRisk: { await Self.askAboutClaudeRisk(host) },
             setSilent: { await assembly.setSilentMode($0) },
             voiceSettingsChanged: { await assembly.voiceSettingsChanged() },
+            setWakeTest: { await assembly.setWakeTest($0) },
+            wakeHearing: { assembly.wakeTestHearing() },
             setShortcut: { host.setShortcut($0, name: $1) },
             test: { await ProviderConnectionTester(secretStore: assembly.secrets, transport: URLSessionTransport()).test($0) }))
     }
@@ -160,6 +179,7 @@ public actor WindowsSettings {
         switch id {
         case "window.activated": await look()
         case "window.closed":
+            await stopWakeTest()
             (welcome, refusedSpeech, leftWordsOut, shortcutProblem, heardMicrophone) = (false, nil, false, nil, nil)
             return await edit { $0 = saved }
         case "provider.type": await edit { $0.choose(value) }
@@ -168,6 +188,9 @@ public actor WindowsSettings {
         case "provider.address": await edit { $0.address = value }
         case "provider.decides": await edit { $0.decides = on }
         case "provider.save": await save()
+        case "provider.localOnly":
+            defaults.set(on, forKey: WindowsSessionAssembly.localOnlyDefaultsKey)
+            _ = outside.sessionPartsChanged()
         case "speech.enabled": await changeSpeech(on: on)
         case "speech.model": await changeSpeech(model: value)
         case "speech.language":
@@ -182,6 +205,7 @@ public actor WindowsSettings {
         case "wake.enabled": await changeWake { $0.isEnabled = on }
         case "wake.phrases": await changeWake { $0.setPhrases(value.split(separator: ",").map(String.init)) }
         case "wake.sensitivity": if let value = WakeSensitivity(rawValue: value) { await changeWake { $0.sensitivity = value } }
+        case "wake.test": await toggleWakeTest()
         case "sound.lowers": defaults.set(on, forKey: ListeningVolume.enabledKey)
         case "words": keep(words: value)
         case "replies.silent":
@@ -401,7 +425,13 @@ extension WindowsSettings {
                 .toggle("provider.decides", form.decides),
             ]
         }
-        return lines + [.row(""), providerStatus, .button("provider.save", text("Salvar e testar", "Save and test"), .main)]
+        return lines + [.row(""), providerStatus, .button("provider.save", text("Salvar e testar", "Save and test"), .main)] + [
+            .group(text("Modo local", "Local mode")),
+            .row(text("Usar só o modo local, sem internet", "Use only local mode, no internet"),
+                 text("Comandos simples, como abrir um app ou rolar a página, funcionam. Pedidos que precisam de um modelo, não. A transcrição e a voz são escolhidas à parte.",
+                      "Simple commands, like opening an app or scrolling the page, work. Requests that need a model don't. Transcription and voice are chosen separately.")),
+            .toggle("provider.localOnly", defaults.bool(forKey: WindowsSessionAssembly.localOnlyDefaultsKey)),
+        ]
     }
 }
 
@@ -444,7 +474,63 @@ extension WindowsSettings {
         // With no phrase left there is nothing to call it by.
         if wake.phrases.isEmpty { wake.setPhrases(WakeSettings.suggestedPhrases(preferredLanguages: languages)) }
         wake.save(to: defaults)
+        if wakeTest.isTesting {
+            if wake.isActive { wakeTest.test.settingsChanged(wake, isCommonWord: { _ in true }) } else { await stopWakeTest() }
+        }
         await outside.voiceSettingsChanged()
+    }
+
+    // MARK: The test of calling by name
+
+    /// "Acionar pela voz" on and a model on this computer: only then is there anything to listen to.
+    private func canTestWake(_ wake: WakeSettings) -> Bool { voice.inUse != nil && wake.isActive }
+
+    /// What the name listening heard, with the settings as they are now.
+    private func hearForWakeTest(_ report: WakeHearingReport) {
+        guard wakeTest.isTesting else { return }
+        // Without the spelling dictionaries of the system no word can be told apart from a name: no misheard form is offered.
+        wakeTest.test.hear(report.hearing, minimum: report.minimumLevel, settings: WakeSettings.load(from: defaults),
+                           isCommonWord: { _ in true })
+        outside.update(SettingsLine.encode(lines))
+    }
+
+    private func toggleWakeTest() async {
+        if wakeTest.isTesting { return await stopWakeTest() }
+        guard canTestWake(WakeSettings.load(from: defaults)) else { return }
+        wakeTest = WakeTestRun(isTesting: true, test: WakeVoiceTest())
+        wakeTestTimer?.cancel()
+        wakeTestTimer = Task { [weak self] in
+            do {
+                try await Task.sleep(for: WakeVoiceTest.patience)
+                guard !Task.isCancelled else { return }
+                await self?.wakeTestPatienceEnded()
+                try await Task.sleep(for: WakeVoiceTest.limit - WakeVoiceTest.patience)
+                guard !Task.isCancelled else { return }
+                await self?.endWakeTestByTime()
+            } catch {}
+        }
+        await outside.setWakeTest(true)
+    }
+
+    private func wakeTestPatienceEnded() {
+        guard wakeTest.isTesting else { return }
+        wakeTest.test.patienceEnded()
+        outside.update(SettingsLine.encode(lines))
+    }
+
+    /// The test went on for as long as it may (`WakeVoiceTest.limit`).
+    private func endWakeTestByTime() async {
+        guard wakeTest.isTesting else { return }
+        await stopWakeTest()
+        outside.update(SettingsLine.encode(lines))
+    }
+
+    private func stopWakeTest() async {
+        wakeTestTimer?.cancel()
+        wakeTestTimer = nil
+        guard wakeTest.isTesting else { return }
+        wakeTest.isTesting = false
+        await outside.setWakeTest(false)
     }
 
     /// Only with a model on this computer: what is said to nobody goes nowhere else.
@@ -474,9 +560,38 @@ extension WindowsSettings {
                       WakeSensitivity.allCases.map { .init(value: $0.rawValue, title: WakeSettingsText.sensitivity($0, preferredLanguages: languages)) }),
             ]
         }
+        if wake.isActive {
+            lines += wakeTestLines(wake)
+        }
         #endif
         return lines
     }
+
+    #if os(Linux)
+    /// "Testar a voz": whether the microphone, the words and the name come through. Nothing is carried out during the test.
+    private func wakeTestLines(_ wake: WakeSettings) -> [SettingsLine] {
+        let name = wake.phrases.first ?? "Versailles", run = wakeTest
+        var lines: [SettingsLine] = [
+            .row(WakeSettingsText.testTitle(preferredLanguages: languages),
+                 WakeSettingsText.testHint(isTesting: run.isTesting, name: name, preferredLanguages: languages)),
+            .button("wake.test", WakeSettingsText.testButton(isTesting: run.isTesting, preferredLanguages: languages)),
+        ]
+        guard run.isTesting else { return lines }
+        let test = run.test
+        lines += [
+            .row(WakeSettingsText.testMicrophone(preferredLanguages: languages)),
+            .status(test.isHeard ? .ok : .plain, WakeSettingsText.testMicrophoneState(isHeard: test.isHeard, preferredLanguages: languages)),
+            .row(WakeSettingsText.testWords(preferredLanguages: languages)),
+            .status(test.words.isEmpty ? .plain : .ok, test.words.isEmpty ? WakeSettingsText.testNoWords(preferredLanguages: languages) : test.words),
+            .row(WakeSettingsText.testName(preferredLanguages: languages)),
+            .status(test.name == .recognized ? .ok : .plain, WakeSettingsText.testNameState(test.name, preferredLanguages: languages)),
+        ]
+        if test.isTooLow {
+            lines.append(.note(onLinux(WakeSettingsText.voiceTooLow(preferredLanguages: languages))))
+        }
+        return lines
+    }
+    #endif
 
     private var voicePage: [SettingsLine] {
         let wake = WakeSettings.load(from: defaults)
